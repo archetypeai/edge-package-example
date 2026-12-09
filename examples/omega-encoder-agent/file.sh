@@ -9,7 +9,7 @@ start() {  # tag, window, step
   mkdir -p $D/data && cp data/input.csv $D/data/ && rm -f $D/data/output.jsonl
   cat > $D/config.yaml <<Y
 blueprint: $BP
-values: {window_size: $2, step_size: $3$XV}
+$(vals $2 $3)
 connectors:
   source: {format: csv, kind: file, inputs: [/data/input.csv]}
   sink: {format: jsonl, kind: file, path: /data/output.jsonl}

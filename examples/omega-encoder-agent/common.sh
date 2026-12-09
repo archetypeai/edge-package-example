@@ -13,6 +13,16 @@ CASES=${*:-a}; [ "$CASES" = all ] && CASES="a b c d"
 # container only: a session can change the window, not every value).
 EXTRA_VALUES=${EXTRA_VALUES:-}
 XV=${EXTRA_VALUES:+, $EXTRA_VALUES}
+# the values: line for window W, step S. The built window is left out: a fitted detector refuses any
+# window_size / step_size value, even its own, because its model depends on them.
+vals() {
+  if [ "$1" = "$BUILT_WINDOW" ] && [ "$2" = "$BUILT_STEP" ]; then
+    [ -n "${EXTRA_VALUES:-}" ] && echo "values: {$EXTRA_VALUES}"
+  else
+    echo "values: {window_size: $1, step_size: $2$XV}"
+  fi
+  return 0
+}
 
 # The windows: the agent's built one (case a) and two to try (cases b, c, d), and what each gives
 # for this data: windows = (rows - window) / step + 1.

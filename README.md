@@ -157,14 +157,19 @@ some exist for one architecture only:
 | `wolfi-cuda110` | GPU, Jetson Thor T5000 / T4000 (sm_110) | ✅ | ❌ |
 | `wolfi-cuda120` | GPU, RTX Blackwell (sm_120) | ❌ | ✅ |
 
-`build.sh` builds the three tested `arm64` images by name; for any other pair, call
-`build_edge_image.py` with `--arch` and `--flavor` (see [Keys](#keys) for an example):
+`build.sh` builds the three tested `arm64` images by name; for any other pair, including
+`amd64`, call `build_edge_image.py` with `--arch` and `--flavor` (see [Keys](#keys) for an example):
 
 | `build.sh` | `--arch` / `--flavor` | device | `docker run` GPU flags |
 |---|---|---|---|
 | `cpu` | `arm64` / `wolfi` | Apple Silicon Mac, Raspberry Pi 5, any arm64 Linux | none |
 | `spark` | `arm64` / `wolfi-cuda` | NVIDIA DGX Spark (GB10) | `--gpus all` |
 | `thor` | `arm64` / `wolfi-cuda110` | NVIDIA Jetson AGX Thor | `--runtime nvidia -e NVIDIA_VISIBLE_DEVICES=all` |
+| — | `amd64` / `wolfi` | x86-64 Linux (CPU) | none |
+| — | `amd64` / `wolfi-cuda`, `wolfi-cuda90`, `wolfi-cuda120` | x86-64 Linux with an NVIDIA GPU (see the table above) | `--gpus all` |
+
+The `amd64` images are built with `build_edge_image.py --arch amd64 --flavor …` directly and
+have not been tested on a device yet.
 
 - **A ❌ pair** is refused with a 400 when the package is created, before any build starts.
 - **Fusion, TVA and MGA need a `wolfi-cuda*` flavor**: Newton-Fusion is only in the CUDA runtimes.
@@ -181,6 +186,33 @@ some exist for one architecture only:
 - **`ubuntu`** is the same CPU agent on an Ubuntu base, for a device whose glibc the Wolfi build is
   too new for. In Docker an image brings its own glibc, so `wolfi` is the one to use there.
 - **`amd64` on an Apple Silicon Mac** runs only under emulation, slowly. Test it on an x86 machine.
+
+## Devices tested
+
+The examples were run end to end on these four devices. Use them as a reference for what works;
+other devices with the same architecture, GPU generation and Docker setup should behave the same.
+
+| | MacBook Pro | Raspberry Pi 5 | NVIDIA DGX Spark | NVIDIA Jetson AGX Thor |
+|---|---|---|---|---|
+| chip | Apple M5 Pro, 15 cores | BCM2712, 4× Cortex-A76, active cooler | NVIDIA GB10: 20 Arm cores (10 Cortex-X925 + 10 Cortex-A725), Blackwell GPU | NVIDIA Thor: 14 Arm cores, Blackwell GPU (sm_110) |
+| memory | 24 GB (Docker Desktop VM: 7.75 GB) | 8 GB | 121 GB unified | 122 GB unified |
+| disk | 926 GB | 58 GB | 3.7 TB | 936 GB |
+| OS | macOS 26.4 | Raspberry Pi OS Lite 64-bit (Debian 13), kernel 6.18 | Ubuntu 24.04.4 LTS (DGX OS 7.2.3), kernel 6.17 | Ubuntu 24.04.5 LTS, JetPack 7.2 (L4T R39.2.1), kernel 6.8 |
+| GPU driver / CUDA | — (no GPU in Docker) | — | 595.71.05 / CUDA 13.2 | 595.78 / CUDA 13.2 |
+| Docker | Docker Desktop 4.71.0 (Engine 29.4.1) | 29.8.1 | 29.2.1, default runtime `nvidia` | 29.1.3, default runtime `runc` |
+| NVIDIA Container Toolkit | — | — | 1.19.1 | 1.19.1 |
+| `build.sh` / `install.sh` name | `cpu` / `mac` | `cpu` / `pi` | `spark` / `spark` | `thor` / `thor` |
+| image flavor (`--arch arm64`) | `wolfi` (CPU) | `wolfi` (CPU), the same image as the Mac | `wolfi-cuda` (sm_121) | `wolfi-cuda110` (sm_110) |
+| GPU flags for `docker run` | none | none | `--gpus all` | `--runtime nvidia -e NVIDIA_VISIBLE_DEVICES=all` |
+| Python (clients) | 3.14 | 3.13 (`python3-venv` installed) | 3.12 | 3.12 |
+| **Omega Encoder Agent** | ✅ every route, every window option | ✅ every route, every window option | ✅ every route, every window option | ✅ every route, every window option |
+| **Anomaly Discovery Agent** | ✅ every route | ✅ every route | ✅ every route | ✅ every route |
+| **Fusion model** | — no CPU image | — no CPU image | ✅ text, image, video | ✅ text, image, video |
+| **Task Verification Agent** | — no CPU image | — no CPU image | ✅ O-ring clip, 3 of 3 verdicts | ✅ O-ring clip, 3 of 3 verdicts |
+| **Manual Generation Agent** | — no CPU image | — no CPU image | ✅ manual of the tire-change video | ✅ manual of the tire-change video |
+
+Fusion, TVA and MGA run on the GPU devices only: Newton-Fusion is compiled into the CUDA runtimes
+alone, and its ~37 GB of weights would not fit a Mac's Docker VM or a Pi's 8 GB anyway.
 
 ## Install
 

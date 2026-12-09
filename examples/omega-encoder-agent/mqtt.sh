@@ -29,7 +29,7 @@ publish_and_count() {  # expected total; waits for it, then prints "<count> <top
 single() {  # tag, window, step, expect
   cat > mqtt-$1.yaml <<Y
 blueprint: $BP
-values: {window_size: $2, step_size: $3$XV}
+$(vals $2 $3)
 connectors:
   source: {$MQ, client_id: $NAME-in, topic: edge/rows, max_incoming_packet_size: 65536}
   sink: {$MQ, client_id: $NAME-out, topic: edge/results/$1, max_outgoing_packet_size: 4194304}
@@ -46,7 +46,7 @@ if want c; then
 agents:
   - blueprint: $BP
     sessions: {enabled: true}
-    values: {window_size: $BUILT_WINDOW, step_size: $BUILT_STEP$XV}
+    $(vals $BUILT_WINDOW $BUILT_STEP)
     connectors:
       source: {$MQ, client_id: $NAME-in, topic: edge/rows, max_incoming_packet_size: 65536}
       sink: {$MQ, client_id: $NAME-out, topic: edge/results/default, max_outgoing_packet_size: 4194304}

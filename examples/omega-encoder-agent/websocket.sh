@@ -10,7 +10,7 @@ stream() { $PY clients/ws_stream.py data/input.csv --url ws://localhost:$WS_PORT
 single() {  # case, window, step, expect
   cat > ws-w$2.yaml <<Y
 blueprint: $BP
-values: {window_size: $2, step_size: $3$XV}
+$(vals $2 $3)
 connectors:
   source: {$WSC, channel: default}
   sink: {$WSC, channel: default}
