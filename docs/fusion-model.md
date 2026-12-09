@@ -1,0 +1,183 @@
+# Fusion model on the edge
+
+Newton-Fusion 1.0 chat over text, video, image and audio (Whisper transcribes the audio), on your
+own GPU. The image serves an OpenAI-compatible chat endpoint over HTTP. It is built from the
+platform's canonical `newton-fusion-1-0` blueprint.
+
+**GPU only.** Newton-Fusion runs in the CUDA flavors only. There is no CPU image, so no MacBook or
+Raspberry Pi.
+
+| device | build flavor | image size |
+|---|---|---|
+| DGX Spark | `spark` (`wolfi-cuda`) | 39.3 GB |
+| Jetson AGX Thor | `thor` (`wolfi-cuda110`) | 39.3 GB |
+
+`install.sh` sets the right Docker GPU flags for each device ([Flavors](../README.md#flavors)).
+
+## Before you start
+
+- Follow [Setup](../README.md#setup): `.env.prod` holds `ATAI_API_KEY` and
+  `ATAI_API_ENDPOINT=https://platform.u1.archetypeai.app/api`.
+- The device needs ~80 GB free while it loads the image (the archive plus the image).
+- Run one of these 37 GB models at a time per device (Fusion model, TVA or MGA).
+
+## 1. Build
+
+On your laptop, in the repo folder:
+
+```sh
+bash examples/omega-encoder-agent/build.sh --env prod --source-key newton-fusion-1-0 \
+  --key newton-fusion-1-0-http --transport http spark thor
+```
+
+This registers an edge copy of `newton-fusion-1-0` in your "Edge Package - Newton Fusion" project,
+then builds one image per flavor. Build only the flavor you need: `spark` for a DGX Spark, `thor`
+for a Jetson Thor. Each build takes ~25 min.
+
+The package ids go in `packages.prod.newton-fusion-1-0-http.env`, and each image's private key in
+`delivery-prod-newton-fusion-1-0-http-<flavor>/`. Back the keys up: nothing else opens the images
+([Keys](../README.md#keys)).
+
+## 2. Prepare the data
+
+`chat.sh` asks about one video clip (`clip.mp4`) and one frame of it (`frame.jpg`). Any short clip
+works. These steps use a clip from the public
+[task-verification-agent-example](https://github.com/archetypeai/task-verification-agent-example):
+
+```sh
+git clone https://github.com/archetypeai/task-verification-agent-example ../task-verification-agent-example
+mkdir -p data-fusion
+cp ../task-verification-agent-example/data/clips/1_pass_2_pass_3_fail_A.mp4 data-fusion/clip.mp4
+ffmpeg -ss 5 -i data-fusion/clip.mp4 -frames:v 1 data-fusion/frame.jpg
+```
+
+## 3. Install on the device
+
+One command on the laptop gets the image onto the device with its key, the data, the clients and
+the scripts, and loads it into Docker:
+
+```sh
+bash examples/omega-encoder-agent/install.sh --env prod --key newton-fusion-1-0-http --data data-fusion \
+  spark user@my-spark --device-download --background          # or: thor user@my-thor
+```
+
+- **`--device-download`**: the device downloads the image itself. The laptop passes it only
+  short-lived download links (never the API key), with a fresh one until the download is done.
+  Nothing is stored on the laptop, but it must stay online.
+- **Without it**, the laptop downloads the image (~40 GB free needed) and copies it to the device.
+  That is as fast as the laptop's link to the device.
+- **`--background`** runs it detached. Follow it with `tail -f` on the newest
+  `logs-install/install-*.log`. It needs SSH key login to the device.
+- A dropped connection resumes. Running the same command again continues where it stopped.
+- The device checks the image's sha256 before loading it.
+- Add `--port-base N` only if ports 9091-9093 are already in use on the device.
+
+## 4. Run
+
+On the device:
+
+```sh
+cd ~/edge-newton-fusion-1-0-http-<you>          # <you>: your laptop login, or install.sh --as NAME
+bash examples/fusion-model/chat.sh               # all four questions
+bash examples/fusion-model/chat.sh text video    # some of them
+```
+
+`chat.sh` starts the model in a container named `edge-<you>-fusion`, waits until it is ready, and
+asks four things:
+
+| test | what it sends |
+|---|---|
+| `text` | a text-only question |
+| `image` | `frame.jpg`, inline (base64) |
+| `video` | `clip.mp4` by path: `data/` is mounted at `/media` and allowed |
+| `inline` | the same clip, inline (base64) |
+
+The model stays loaded afterwards. A rerun reuses it, even one that is still loading.
+`RESTART=1` starts it again.
+
+**Loading takes a while.** The first load of a new image is slow (see [Measured](#measured)).
+`chat.sh` waits up to an hour (`WAIT_READY`, in seconds). If it gives up, the container keeps
+loading: leave it, and rerun `chat.sh` later.
+
+**Stopping it.** Wait until the model is ready, then stop it with `docker rm -f edge-<you>-fusion`.
+Never remove a container while it is still loading the model.
+
+**DGX Spark memory.** The Spark's GPU shares memory with the CPU, and the model cannot use memory
+held by the page cache. If memory is short, flush the cache before loading:
+
+```sh
+sudo sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches'
+```
+
+`nvidia-smi` reports no memory figure on the Spark (unified memory).
+
+## Sending your own requests
+
+The image answers `POST /v1/chat/completions`, `/v1/responses` and `/v0.5/query` on port 9093, and
+reports readiness on port 9091:
+
+```sh
+curl -s localhost:9091/readyz; echo
+curl -s localhost:9093/v1/chat/completions -H 'Content-Type: application/json' \
+  -d '{"model": "edge", "messages": [{"role": "user", "content": "Hello"}]}'
+```
+
+Or use the client, on the device:
+
+```sh
+.venv/bin/python clients/chat.py "Hello"
+.venv/bin/python clients/chat.py --image data/frame.jpg --inline "What is on the bench?"
+.venv/bin/python clients/chat.py --video /media/clip.mp4 "Describe each step."
+```
+
+**Media.** The device has no data service, so media cannot be a platform file id. Send it as:
+
+- **a file path** (best on the edge): mount the folder and allow it in the container's
+  `config.yaml` with `connectors: {source: {allowed_media_roots: [/media]}}`.
+- **base64, inline**: raise `max_request_body_bytes` above its 2 MiB default (`chat.sh` sets
+  64 MiB). Once warm, it is as fast as a path.
+- **a URL** the device can open.
+
+See [Settings](../README.md#settings) for the container's `config.yaml`.
+
+### Reasoning
+
+The model reasons before it answers (a `<think>` block). That is slow and counts against
+`max_tokens`. `clients/chat.py` turns it off by default and `--think` turns it on (4096 tokens,
+shown in the reply). Decoding is greedy, so the same request gives the same answer every time.
+
+| how | text | image | video |
+|---|---|---|---|
+| nothing | no reasoning | reasons, cut off | no reasoning |
+| `/no_think` at the end of the prompt | reasons anyway | off | loops until cut off |
+| `/no_think` as a system message | reasons anyway | off | off |
+| both (the `chat.py` default) | reasons anyway, finishes | off | off |
+| `chat_template_kwargs: {enable_thinking: false}`, `think: false` | ignored | | |
+| `reasoning_effort`, `frequency_penalty` | HTTP 400, not supported | | |
+
+With reasoning on, one image description took 62 s and was cut off at 1024 tokens. With it off,
+it took 7 s and 260 tokens. `temperature: 0.7` also ends the video loop, but the answer then
+changes from run to run.
+
+## Measured
+
+`chat.sh` with reasoning off, on the clip above (21.6 s, 640x480, 5.4 MB) and one frame of it.
+Request times are once warm.
+
+| | DGX Spark | Jetson Thor |
+|---|---|---|
+| load, first time after the image is loaded | 2-17 min | 30-75 min |
+| load, weights still in the page cache | 128-187 s | 615 s |
+| text (2 sentences) | 12.3 s, 479 tokens | 34.4 s, 853 tokens |
+| image, inline (0.02 MB) | 6.8 s, 260 tokens | 7.5 s, 171 tokens |
+| video, by path | 3.1 s, 85 tokens | 6.7 s, 121 tokens |
+| video, inline (7.25 MB) | 3.1-3.3 s, same answer | 6.7-6.8 s, same answer |
+
+- The first requests after a load are slower: on the Thor, text ~80 s, image ~54 s, the video by
+  path up to ~150 s.
+- On the Thor, after the weights are in memory, the runtime works for ~10 more minutes before it
+  reports ready.
+- The text answers use more tokens because the model reasons anyway; `chat.py` hides that part.
+
+When you are done, see [Clean up](../README.md#clean-up). For other problems, see
+[Troubleshooting](../README.md#troubleshooting).

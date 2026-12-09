@@ -1,0 +1,16 @@
+.env
+delivery*/
+*.tar
+*.tar.gz
+*.part
+*.log
+__pycache__/
+smoke/
+data/
+.venv/
+data-ad/
+data-*/
+.env.*
+!.env.example
+packages.*.env
+logs-*/

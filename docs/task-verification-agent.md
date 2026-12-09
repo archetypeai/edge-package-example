@@ -1,0 +1,172 @@
+# Task Verification Agent (TVA) on the edge
+
+Checks a recorded procedure step by step against an SOP, on your own GPU. Each step comes back
+PASSED, FAILED or MISSING, with a reason and a time range. The image is built from the platform's
+canonical `tva` blueprint with `max_new_tokens` 5760, and is served over HTTP.
+
+**GPU only.** TVA runs Newton-Fusion 1.0 and Whisper, which are in the CUDA flavors only. There is
+no CPU image, so no MacBook or Raspberry Pi.
+
+| device | build flavor | image size |
+|---|---|---|
+| DGX Spark | `spark` (`wolfi-cuda`) | 39.3 GB |
+| Jetson AGX Thor | `thor` (`wolfi-cuda110`) | 39.3 GB |
+
+`install.sh` sets the right Docker GPU flags for each device ([Flavors](../README.md#flavors)).
+
+## Before you start
+
+- Follow [Setup](../README.md#setup): `.env.prod` holds `ATAI_API_KEY` and
+  `ATAI_API_ENDPOINT=https://platform.u1.archetypeai.app/api`.
+- The device needs ~80 GB free while it loads the image (the archive plus the image).
+- Run one of these 37 GB models at a time per device (Fusion model, TVA or MGA).
+
+## 1. Build
+
+On your laptop, in the repo folder:
+
+```sh
+bash examples/omega-encoder-agent/build.sh --env prod --source-key tva --key tva-http \
+  --transport http --set max_new_tokens=5760 spark thor
+```
+
+This registers an edge copy of `tva` in your "Edge Package - Task Verification" project, with
+`max_new_tokens` set to 5760, then builds one image per flavor. Build only the flavor you need:
+`spark` for a DGX Spark, `thor` for a Jetson Thor. Each build takes ~25 min.
+
+The package ids go in `packages.prod.tva-http.env`, and each image's private key in
+`delivery-prod-tva-http-<flavor>/`. Back the keys up: nothing else opens the images
+([Keys](../README.md#keys)).
+
+## 2. Prepare the data
+
+`run.sh` reads three files from `data/`: the clip, its SOP, and (optionally) the platform's
+verdict for the same clip to compare against. These steps use the O-ring clip and its 3-step SOP
+from the public
+[task-verification-agent-example](https://github.com/archetypeai/task-verification-agent-example):
+
+```sh
+git clone https://github.com/archetypeai/task-verification-agent-example ../task-verification-agent-example
+E=../task-verification-agent-example
+mkdir -p data-tva
+cp $E/data/clips/1_pass_2_pass_3_fail_A.mp4 data-tva/clip.mp4
+cp $E/sop/oring-numbered.txt data-tva/sop.txt
+cp $E/reference/serving/tva-output-1_pass_2_pass_3_fail_A.json data-tva/reference.json
+```
+
+To check your own procedure, put your video in `clip.mp4` and your SOP in `sop.txt`, one step per
+line. `reference.json` is optional.
+
+## 3. Install on the device
+
+One command on the laptop gets the image onto the device with its key, the data, the clients and
+the scripts, and loads it into Docker:
+
+```sh
+bash examples/omega-encoder-agent/install.sh --env prod --key tva-http --data data-tva \
+  spark user@my-spark --device-download --background          # or: thor user@my-thor
+```
+
+- **`--device-download`**: the device downloads the image itself. The laptop passes it only
+  short-lived download links (never the API key), with a fresh one until the download is done.
+  Nothing is stored on the laptop, but it must stay online.
+- **Without it**, the laptop downloads the image (~40 GB free needed) and copies it to the device.
+  That is as fast as the laptop's link to the device.
+- **`--background`** runs it detached. Follow it with `tail -f` on the newest
+  `logs-install/install-*.log`. It needs SSH key login to the device.
+- A dropped connection resumes. Running the same command again continues where it stopped.
+- The device checks the image's sha256 before loading it.
+- Add `--port-base N` only if ports 9091-9093 are already in use on the device.
+
+## 4. Run
+
+On the device:
+
+```sh
+cd ~/edge-tva-http-<you>          # <you>: your laptop login, or install.sh --as NAME
+bash examples/tva/run.sh          # the clip by path, then inline
+bash examples/tva/run.sh path     # one of them
+```
+
+`run.sh` starts the agent in a container named `edge-<you>-tva`, waits until it is ready, and
+sends the clip with the SOP as the query, twice:
+
+| test | what it sends |
+|---|---|
+| `path` | `clip.mp4` by path: `data/` is mounted at `/media` and allowed |
+| `inline` | the same clip, inline (base64) |
+
+It prints each step's verdict and reason next to the platform's (from `reference.json`), and saves
+the answers to `verdict-path.json` and `verdict-inline.json`.
+
+The model stays loaded afterwards. A rerun reuses it, even one that is still loading.
+`RESTART=1` starts it again.
+
+**Loading takes a while.** The first load of a new image is slow (see [Measured](#measured)).
+`run.sh` waits up to an hour (`WAIT_READY`, in seconds). If it gives up, the container keeps
+loading: leave it, and rerun `run.sh` later.
+
+**The first request is slow too**, while the GPU code compiles: up to ~16 min on a Jetson Thor.
+Send one warm-up request before you rely on the agent.
+
+**Stopping it.** Wait until the model is ready, then stop it with `docker rm -f edge-<you>-tva`.
+Never remove a container while it is still loading the model.
+
+**DGX Spark memory.** The Spark's GPU shares memory with the CPU, and the model cannot use memory
+held by the page cache. If memory is short, flush the cache before loading:
+
+```sh
+sudo sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches'
+```
+
+## Sending your own requests
+
+The agent answers one request (a video plus the SOP) per `POST` on port 9093. Ask on `/records`:
+it returns each step's verdict and reason. `/v0.5/query` returns only the numeric columns (times
+and frames) and drops the text. `run.sh` turns `/records` on in the container's `config.yaml`:
+
+```yaml
+connectors:
+  sink:
+    protocols: [atai-direct-query, atai-records]
+  source:
+    protocols: [atai-direct-query, atai-records]
+    allowed_media_roots: [/media]
+    max_request_body_bytes: 67108864
+```
+
+Use the client, on the device:
+
+```sh
+.venv/bin/python clients/video_query.py --video /media/clip.mp4 --sop data/sop.txt
+.venv/bin/python clients/video_query.py --video data/clip.mp4 --inline --sop data/sop.txt --out verdict.json
+```
+
+- **The SOP travels with each request**, as on the platform, so one image serves every SOP.
+- **Media.** The device has no data service, so the video cannot be a platform file id. Send it by
+  a path under `allowed_media_roots`, inline as base64 (raise `max_request_body_bytes` above its
+  2 MiB default), or as a URL the device can open.
+
+See [Settings](../README.md#settings) for the container's `config.yaml`.
+
+## Measured
+
+`run.sh` on the O-ring clip (21.6 s, 5.4 MB) against its 3-step SOP.
+
+| SOP step | DGX Spark | Jetson Thor | platform |
+|---|---|---|---|
+| 1. install the O-ring into the blue cap | PASSED (0-10 s) | PASSED (0-10 s) | PASSED |
+| 2. thread the cap onto the manifold by hand | PASSED (10-19 s) | PASSED (10-19 s) | PASSED |
+| 3. tighten with a wrench to torque | MISSING | MISSING | MISSING |
+
+| | DGX Spark | Jetson Thor |
+|---|---|---|
+| load | 111-140 s | 236-607 s |
+| first request, video by path | ~49 s | 13-16 min |
+| video inline (7.25 MB), warm | 5.2-5.3 s | 8.3 s |
+
+Both devices give the same verdicts and the same reasons, by path and inline, and match the
+platform's.
+
+When you are done, see [Clean up](../README.md#clean-up). For other problems, see
+[Troubleshooting](../README.md#troubleshooting).

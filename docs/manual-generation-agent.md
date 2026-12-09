@@ -1,0 +1,180 @@
+# Manual Generation Agent (MGA) on the edge
+
+Writes a step-by-step manual from a procedure video, on your own GPU. Each step comes back with
+its instruction text and a time range in the video. The image is built from the platform's
+canonical `mga` blueprint with `max_new_tokens` 16384 and `min_temporal_similarity_threshold` 0.0,
+and is served over HTTP.
+
+**GPU only.** MGA runs Newton-Fusion 1.0 and Whisper, which are in the CUDA flavors only. There is
+no CPU image, so no MacBook or Raspberry Pi.
+
+| device | build flavor | image size |
+|---|---|---|
+| DGX Spark | `spark` (`wolfi-cuda`) | 39.3 GB |
+| Jetson AGX Thor | `thor` (`wolfi-cuda110`) | 39.3 GB |
+
+`install.sh` sets the right Docker GPU flags for each device ([Flavors](../README.md#flavors)).
+
+## Before you start
+
+- Follow [Setup](../README.md#setup): `.env.prod` holds `ATAI_API_KEY` and
+  `ATAI_API_ENDPOINT=https://platform.u1.archetypeai.app/api`.
+- The device needs ~80 GB free while it loads the image (the archive plus the image).
+- Run one of these 37 GB models at a time per device (Fusion model, TVA or MGA).
+
+## 1. Build
+
+On your laptop, in the repo folder:
+
+```sh
+bash examples/omega-encoder-agent/build.sh --env prod --source-key mga --key mga-http \
+  --transport http --set max_new_tokens=16384 --set min_temporal_similarity_threshold=0.0 spark thor
+```
+
+This registers an edge copy of `mga` in your "Edge Package - Manual Generation" project, with those
+values, then builds one image per flavor. Build only the flavor you need: `spark` for a DGX Spark,
+`thor` for a Jetson Thor. Each build takes ~25 min.
+
+**The prompt** is a blueprint value too. The image uses the platform's default prompt unless you
+add `--set prompt="…"` to the build command. A request can also send its own prompt (see
+[Sending your own requests](#sending-your-own-requests)).
+
+The package ids go in `packages.prod.mga-http.env`, and each image's private key in
+`delivery-prod-mga-http-<flavor>/`. Back the keys up: nothing else opens the images
+([Keys](../README.md#keys)).
+
+## 2. Prepare the data
+
+`run.sh` reads the procedure video from `data/clip.mp4`, and (optionally) the platform's manual
+for the same video from `data/reference.json` to compare against. These steps use the narrated
+tire-change video from the public
+[manual-generation-agent-example](https://github.com/archetypeai/manual-generation-agent-example):
+
+```sh
+git clone https://github.com/archetypeai/manual-generation-agent-example ../manual-generation-agent-example
+E=../manual-generation-agent-example
+mkdir -p data-mga
+cp $E/data/clips/tire_i2JWkDyg26A.mp4 data-mga/clip.mp4
+cp $E/reference/mga-output-tire_i2JWkDyg26A-serving.json data-mga/reference.json
+```
+
+To write a manual of your own procedure, put your video in `clip.mp4`. `reference.json` is
+optional.
+
+## 3. Install on the device
+
+One command on the laptop gets the image onto the device with its key, the data, the clients and
+the scripts, and loads it into Docker:
+
+```sh
+bash examples/omega-encoder-agent/install.sh --env prod --key mga-http --data data-mga \
+  spark user@my-spark --device-download --background          # or: thor user@my-thor
+```
+
+- **`--device-download`**: the device downloads the image itself. The laptop passes it only
+  short-lived download links (never the API key), with a fresh one until the download is done.
+  Nothing is stored on the laptop, but it must stay online.
+- **Without it**, the laptop downloads the image (~40 GB free needed) and copies it to the device.
+  That is as fast as the laptop's link to the device.
+- **`--background`** runs it detached. Follow it with `tail -f` on the newest
+  `logs-install/install-*.log`. It needs SSH key login to the device.
+- A dropped connection resumes. Running the same command again continues where it stopped.
+- The device checks the image's sha256 before loading it.
+- Add `--port-base N` only if ports 9091-9093 are already in use on the device.
+
+## 4. Run
+
+On the device:
+
+```sh
+cd ~/edge-mga-http-<you>          # <you>: your laptop login, or install.sh --as NAME
+bash examples/mga/run.sh          # the video by path, then inline
+bash examples/mga/run.sh path     # one of them
+```
+
+`run.sh` starts the agent in a container named `edge-<you>-mga`, waits until it is ready, and asks
+for a manual of the video twice:
+
+| test | what it sends |
+|---|---|
+| `path` | `clip.mp4` by path: `data/` is mounted at `/media` and allowed |
+| `inline` | the same video, inline (base64) |
+
+It prints the steps, compares the step count with the platform's manual (from `reference.json`),
+and saves the answers to `manual-path.json` and `manual-inline.json`.
+
+The model stays loaded afterwards. A rerun reuses it, even one that is still loading.
+`RESTART=1` starts it again.
+
+**Loading takes a while.** The first load of a new image is slow (see [Measured](#measured)).
+`run.sh` waits up to an hour (`WAIT_READY`, in seconds). If it gives up, the container keeps
+loading: leave it, and rerun `run.sh` later.
+
+**The first request is slow too**, while the GPU code compiles. Send one warm-up request before you
+rely on the agent.
+
+**Stopping it.** Wait until the model is ready, then stop it with `docker rm -f edge-<you>-mga`.
+Never remove a container while it is still loading the model.
+
+**DGX Spark memory.** The Spark's GPU shares memory with the CPU, and the model cannot use memory
+held by the page cache. If memory is short, flush the cache before loading:
+
+```sh
+sudo sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches'
+```
+
+## Sending your own requests
+
+The agent answers one request (a video plus optional text) per `POST` on port 9093. Ask on
+`/records`: it returns each step's text. `/v0.5/query` returns each step only as
+`[timestamp_start, timestamp_end, frame_start, frame_end]` and drops the text. `run.sh` turns
+`/records` on in the container's `config.yaml`:
+
+```yaml
+connectors:
+  sink:
+    protocols: [atai-direct-query, atai-records]
+  source:
+    protocols: [atai-direct-query, atai-records]
+    allowed_media_roots: [/media]
+    max_request_body_bytes: 67108864
+```
+
+Use the client, on the device:
+
+```sh
+.venv/bin/python clients/video_query.py --video /media/clip.mp4
+.venv/bin/python clients/video_query.py --video data/clip.mp4 --inline --out manual.json
+.venv/bin/python clients/video_query.py --video /media/clip.mp4 --prompt "…"   # another prompt for this request
+```
+
+- **The prompt.** With no query text, the agent uses the prompt built into the image. `--prompt`
+  sends another one with the request.
+- **Media.** The device has no data service, so the video cannot be a platform file id. Send it by
+  a path under `allowed_media_roots`, inline as base64 (raise `max_request_body_bytes` above its
+  2 MiB default), or as a URL the device can open.
+
+See [Settings](../README.md#settings) for the container's `config.yaml`.
+
+## Measured
+
+`run.sh` on the tire-change video (173 s, 5.7 MB, narrated). The platform's manual for it has 15
+steps.
+
+| | DGX Spark | Jetson Thor |
+|---|---|---|
+| load, first time after the image is loaded | ~15 min | 18-28 min |
+| load, weights still in the page cache | 103-190 s | |
+| manual, video by path (first request) | 135-318 s, 28 steps | 256 s-29 min, 16 steps |
+| manual, video inline (7.57 MB), warm | 34-36 s, the same 28 | 33 s, the same 16 |
+
+- Both devices follow the video in order, in the platform's wording. "Stop your car safely on a
+  firm level surface, away from traffic if possible." is step 1 on both devices and the platform.
+- The Thor's manual matches the platform's almost step for step.
+- The Spark's splits finer and adds the narration's warnings and tips, plus steps that are not
+  actions ("Wait for the intro music to finish.").
+- Each device gives the same answer every time, by path and inline. The two devices differ from
+  each other.
+
+When you are done, see [Clean up](../README.md#clean-up). For other problems, see
+[Troubleshooting](../README.md#troubleshooting).

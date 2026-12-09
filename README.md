@@ -1,0 +1,305 @@
+# Edge package example
+
+Run an Archetype AI agent **on your own device** instead of on the platform. You build the agent
+as an **encrypted Docker image** (an *edge package*) on the Archetype AI platform, download it,
+and run it with `docker run` on a Mac, a Raspberry Pi 5, an NVIDIA DGX Spark or an NVIDIA Jetson
+AGX Thor. Once the image is on the device, the agent, its data and its results stay there: the
+device needs no API key and no connection to the platform.
+
+This repo has working examples for five agents:
+
+| agent | what it does | runs on | guide |
+|---|---|---|---|
+| **Omega Encoder Agent** | Newton Omega 1.5 embeddings for each sensor window and channel | CPU or GPU: Mac, Pi 5, Spark, Thor | [docs/omega-encoder-agent.md](docs/omega-encoder-agent.md) |
+| **Anomaly Discovery Agent** | an anomaly score and label for each sensor window, from a detector you fit on your data | CPU or GPU: Mac, Pi 5, Spark, Thor | [docs/anomaly-discovery-agent.md](docs/anomaly-discovery-agent.md) |
+| **Fusion model** | Newton-Fusion 1.0 chat over text, images and video | GPU only: Spark, Thor | [docs/fusion-model.md](docs/fusion-model.md) |
+| **Task Verification Agent** | checks a recorded procedure step by step against an SOP | GPU only: Spark, Thor | [docs/task-verification-agent.md](docs/task-verification-agent.md) |
+| **Manual Generation Agent** | writes a step-by-step manual from a procedure video | GPU only: Spark, Thor | [docs/manual-generation-agent.md](docs/manual-generation-agent.md) |
+
+All five were tested end to end on every device listed, with results matching the platform's own
+(for example, the same embeddings to cosine 1.000000, and the same verdicts).
+
+## How it works
+
+```mermaid
+flowchart LR
+  s["a blueprint on the platform<br/>(canonical, or your own)"] --> m["edge-ready copy<br/>same graph, edge connectors"]
+  m --> b["build on the platform<br/>sealed to your public key"]
+  b --> d["download .tar<br/>sha256-checked"] --> v["docker load<br/>check every asset is sealed"]
+  v --> r["docker run -e AGENT_ASSET_KEY<br/>on your device"]
+```
+
+1. **Pick a blueprint.** A canonical platform blueprint (`omega-embeddings`, `newton-fusion-1-0`,
+   `tva`, `mga`) or one you made, such as an anomaly detector fitted on your data.
+2. **Register an edge-ready copy.** A platform blueprint leaves its connectors for the platform to
+   fill in; the copy names a concrete transport (HTTP, file, WebSocket) instead, so the image can
+   run on its own.
+3. **Build** one image per device type. The platform encrypts the model files and the blueprint
+   to your public key. Your private key never leaves your machine.
+4. **Install** the image on the device: download, check its sha256, `docker load`.
+5. **Run** it with your private key, and send it data over HTTP, a file, WebSocket or MQTT.
+
+`examples/omega-encoder-agent/build.sh` does steps 2 and 3, and `install.sh` does step 4, for every
+agent. Each agent's guide shows step 5.
+
+## Setup
+
+**You need:**
+
+- **An Archetype AI organization with edge package creation enabled.** It is switched on per
+  organization; contact Archetype AI support (support@archetypeai.dev) to enable it. Without it,
+  the build is refused (see [Troubleshooting](#troubleshooting)).
+- **An API key with the developer or admin role.** The scripts put each agent's edge copies and
+  packages in a project of yours named "Edge Package - &lt;agent&gt;", created on first use.
+- On your laptop: Python 3.10+, Docker, and [`age`](https://age-encryption.org) (`brew install age`).
+  On Apple Silicon, put `/opt/homebrew/bin` on your `PATH` so the scripts find `age-keygen`.
+- On the device: Docker; for the GPU agents, an NVIDIA driver and the NVIDIA Container Toolkit.
+- **Free disk for each image:** about 2 GB for a CPU sensor image (0.8 GB download), about 6 GB
+  for a GPU sensor image (2.7 GB), and about 80 GB for a Fusion, TVA or MGA image (39 GB).
+
+```sh
+git clone https://github.com/archetypeai/edge-package-example.git
+cd edge-package-example
+python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
+cp .env.example .env.prod     # then set ATAI_API_KEY
+```
+
+The scripts take `--env prod` and read `.env.prod` only. Every script prints the endpoint it uses
+first. `.env.prod`, your packages and your keys are ignored by git.
+
+## Quick start: the Omega Encoder Agent on a Mac
+
+```sh
+# build: register the edge copy and build a CPU image (about 2 minutes)
+bash examples/omega-encoder-agent/build.sh --env prod \
+  --source-key omega-embeddings --key omega-encoder-agent-http-minimal cpu
+
+# data: one 1,024-row sensor recording, e.g. from the AURSAD quickstart
+git clone https://github.com/archetypeai/omega-encoder-example-aursad-quickstart ../omega-encoder-example-aursad-quickstart
+mkdir -p data-omega-encoder
+cp ../omega-encoder-example-aursad-quickstart/data/roles/library/library_0002.csv data-omega-encoder/input.csv
+
+# install on this Mac, then run it over HTTP
+bash examples/omega-encoder-agent/install.sh --env prod \
+  --key omega-encoder-agent-http-minimal --data data-omega-encoder/input.csv mac
+cd ~/edge-omega-encoder-agent-http-minimal-$(whoami)
+bash examples/omega-encoder-agent/http.sh
+```
+
+For a Raspberry Pi, DGX Spark or Jetson Thor, give `install.sh` the device type and its SSH
+address instead of `mac`, for example `pi user@my-pi`, `spark user@my-spark` or
+`thor user@my-thor`. Build the matching flavor first: `cpu` for a Mac or Pi, `spark`, `thor`.
+
+## Build
+
+```sh
+bash examples/omega-encoder-agent/build.sh --env prod \
+  (--source-key <canonical key> | --source blp_…) --key <name> [--transport http] [--set NAME=VALUE …] \
+  cpu|spark|thor …
+```
+
+| option | what it does |
+|---|---|
+| `--source-key KEY` | copy a canonical platform blueprint: `omega-embeddings`, `newton-fusion-1-0`, `tva`, `mga` |
+| `--source blp_…` | or copy a blueprint of yours (for example a fitted anomaly detector) |
+| `--key NAME` | the edge copy's name; it also names the package files and key folders |
+| `--transport T` | `http-minimal` (default): one image that runs as HTTP, file, WebSocket or MQTT, for the sensor agents. `http`: for Fusion, TVA and MGA |
+| `--set NAME=VALUE` | change a blueprint value in the copy; it becomes the image's default (see [Settings](#settings)) |
+| `--agent NAME` / `--project prj_…` | which "Edge Package - &lt;agent&gt;" project to use (guessed from `--key`), or a project of your choice |
+| `cpu`, `spark`, `thor` | the images to build, one per device type (see [Flavors](#flavors)) |
+
+`build.sh` records what it made in `packages.prod.<key>.env` (the edge copy and each package id)
+and keeps each image's private key in `delivery-prod-<key>-<flavor>/asset-key.txt`. Run it again
+with another flavor to add an image; flavors already built are skipped.
+
+| | sensor agents, CPU | sensor agents, GPU | Fusion, TVA, MGA |
+|---|---|---|---|
+| build time | about 1 minute | 1.5–3.5 minutes | about 25 minutes |
+| image size | 0.8 GB | 2.7 GB | 39.3 GB |
+
+## Keys
+
+Every image is encrypted to an [age](https://age-encryption.org) key pair:
+
+| half | looks like | where it goes |
+|---|---|---|
+| **public key** | `age1…` | sent to the platform; the build encrypts the model files and blueprint to it. Safe to share. |
+| **private key** | `AGE-SECRET-KEY-1…` | never leaves your side. The container gets it at run time as `AGENT_ASSET_KEY`. |
+
+**Back up `asset-key.txt`.** Lose it and the image can't be opened: there is no recovery.
+`build_edge_image.py` makes a new key pair for each build and refuses to overwrite an existing key.
+
+To reuse one key across builds (per customer site or device group), make it once and pass its
+public half:
+
+```sh
+age-keygen -o fleet-key.txt && chmod 600 fleet-key.txt
+python3 build_edge_image.py --blueprint blp_… --arch arm64 \
+  --recipient "$(age-keygen -y fleet-key.txt)" --out ./delivery-…
+```
+
+**What is encrypted:** the model weights, any fitted parts (such as a detector) and the blueprint.
+`config.yaml` and the runtime are not. Only the agent runtime can decrypt the image; the `age`
+command can't, even with the right key.
+
+## Flavors
+
+An image runs only on the architecture it was built for (`--arch`), with the runtime it was built
+with (`--flavor`). GPU flavors are compiled for one GPU generation (CUDA compute capability), so
+some exist for one architecture only:
+
+| `--flavor` | runtime | `arm64` | `amd64` |
+|---|---|---|---|
+| `wolfi` (default) | CPU, Wolfi base | ✅ | ✅ |
+| `ubuntu` | CPU, Ubuntu base | ✅ | ✅ |
+| `wolfi-cuda` | GPU, the architecture's default generation | ✅ GB10 / DGX Spark (sm_121) | ✅ L40S, L4, RTX 40xx (sm_89) |
+| `wolfi-cuda90` | GPU, H100 / H200 (sm_90) | ❌ | ✅ |
+| `wolfi-cuda110` | GPU, Jetson Thor T5000 / T4000 (sm_110) | ✅ | ❌ |
+| `wolfi-cuda120` | GPU, RTX Blackwell (sm_120) | ❌ | ✅ |
+
+`build.sh` builds the three tested `arm64` images by name; for any other pair, call
+`build_edge_image.py` with `--arch` and `--flavor` (see [Keys](#keys) for an example):
+
+| `build.sh` | `--arch` / `--flavor` | device | `docker run` GPU flags |
+|---|---|---|---|
+| `cpu` | `arm64` / `wolfi` | Apple Silicon Mac, Raspberry Pi 5, any arm64 Linux | none |
+| `spark` | `arm64` / `wolfi-cuda` | NVIDIA DGX Spark (GB10) | `--gpus all` |
+| `thor` | `arm64` / `wolfi-cuda110` | NVIDIA Jetson AGX Thor | `--runtime nvidia -e NVIDIA_VISIBLE_DEVICES=all` |
+
+- **A ❌ pair** is refused with a 400 when the package is created, before any build starts.
+- **Fusion, TVA and MGA need a `wolfi-cuda*` flavor**: Newton-Fusion is only in the CUDA runtimes.
+- **GPU flavors need the platform's GPU builder.** If it is not available to you, the build is
+  refused with a 501; contact support@archetypeai.dev.
+- **A `wolfi-cuda*` image runs only on an NVIDIA GPU host**, with `--gpus all` (on a Jetson Thor:
+  `--runtime nvidia -e NVIDIA_VISIBLE_DEVICES=all`). The NVIDIA driver library `libcuda.so.1` is
+  not in the image: Docker mounts it from the host through the NVIDIA Container Toolkit. There is
+  no CPU fallback. Without a GPU the runtime exits at once (`error while loading shared libraries:
+  libcuda.so.1`) and the supervisor keeps restarting it, so `docker ps` still says "running".
+- **Wolfi** is Chainguard's Linux distribution made for container images: minimal (the image has no
+  shell, which is why `build_edge_image.py` reads it with `docker export`), patched quickly, and
+  glibc-based. `wolfi-cuda*` is the same base with the CUDA libraries added.
+- **`ubuntu`** is the same CPU agent on an Ubuntu base, for a device whose glibc the Wolfi build is
+  too new for. In Docker an image brings its own glibc, so `wolfi` is the one to use there.
+- **`amd64` on an Apple Silicon Mac** runs only under emulation, slowly. Test it on an x86 machine.
+
+## Install
+
+`install.sh` gets an image onto a device in one command: the download, the sha256 check,
+`docker load`, and the clients, scripts and data next to it.
+
+```sh
+bash examples/omega-encoder-agent/install.sh --env prod --key <name> --data <file or folder> \
+  mac | pi user@my-pi | spark user@my-spark | thor user@my-thor   [options]
+```
+
+| option | what it does |
+|---|---|
+| `--device-download` | the device downloads the image itself. The laptop passes it only short-lived download links, never your API key. Best for the 39 GB images. |
+| `--background` | run detached and log to `logs-install/`; for the 39 GB images |
+| `--port-base N` | the device's ports: admin N, WebSocket N+1, HTTP N+2 (default 9091) |
+| `--as NAME` | your name on a shared device (default: your login), so people don't collide |
+
+By default the laptop downloads the image and copies it over SSH; the device then needs no access
+to the platform. Both ways resume: run the same command again after a dropped connection.
+
+On the device, everything is in `~/edge-<key>-<you>`: the image's key, your data, the clients and
+the run scripts.
+
+## Run
+
+Every image takes its private key as `AGENT_ASSET_KEY` and serves `/healthz`, `/readyz` and
+`/metrics` on port 9091. Without the key the runtime refuses to start. The scripts in each
+agent's guide start the container for you; by hand:
+
+```sh
+KEY="$(grep AGE-SECRET-KEY ./delivery/asset-key.txt)"
+docker run -d --name my-agent -p 9091:9091 -p 9093:9093 \
+  -e AGENT_ASSET_KEY="$KEY" agent-delivery:pkg_…
+curl -s localhost:9091/readyz
+curl -s localhost:9091/metrics | grep agent_state     # 0 idle, 1 loaded, 2 running, 3 stopped
+```
+
+| transport | sensor agents (Omega, Anomaly Discovery) | video agents (TVA, MGA) | Fusion | port |
+|---|---|---|---|---|
+| `http` | one window per `POST /records` (named columns) or `/v0.5/query` | one request (video + text) per `POST /records` | `POST /v1/chat/completions`, `/v1/responses` or `/v0.5/query` | 9093 |
+| `file` | reads `/data/input.csv` once, writes `/data/output.jsonl` | — | — | |
+| `websocket` | send rows to `ws://host:9092/ws/default`, results come back | — | — | 9092 |
+| MQTT | subscribe to a topic of rows, publish a record per window, on your broker | — | — | 1883 |
+
+The sensor agents' `http-minimal` image runs as any of the four, chosen in the `config.yaml` you
+mount; the agent guides show each one. The video and chat agents are served over HTTP: the model
+loads once and then answers request after request.
+
+## Settings
+
+A blueprint's values (the window, an anomaly detector's `threshold` or `output_embeddings`, a
+model's `max_new_tokens`) can be set in three places:
+
+| where | how | scope |
+|---|---|---|
+| **at build time** | `build.sh … --set NAME=VALUE` | the image's default, encrypted with it |
+| **per container** | `values: {NAME: VALUE}` in the `config.yaml` mounted at `docker run` | that container; no rebuild |
+| **per session** | `POST …/sessions` with `{"values": {…}}` on a running container | that session only, for values the node allows (`GET …/sessions/schema` lists them) |
+
+For example, the Omega Encoder Agent's window (`window_size`, `step_size`) can be changed per
+container or per session, so one image serves windows of 256, 512 and 1,024. An Anomaly
+Discovery Agent's `output_embeddings` can be changed at build time or per container.
+
+## Clean up
+
+```sh
+set -a; . ./.env.prod; set +a
+curl -s -X DELETE "${ATAI_API_ENDPOINT%/api}/api/agents/packages/pkg_…" -H "Authorization: Bearer $ATAI_API_KEY"
+docker rmi agent-delivery:pkg_…
+```
+
+- `DELETE` removes the package and its stored image. Keep the package while you may want the image
+  again: `python3 build_edge_image.py --package-id pkg_… --out <its delivery folder>` downloads it
+  again, even weeks later.
+- The edge copies stay in your "Edge Package - &lt;agent&gt;" projects until you delete them.
+- On a Mac, Docker Desktop's disk file does not shrink at once after `docker rmi`;
+  **Troubleshoot → Clean / Purge data** gives the space back.
+
+## Troubleshooting
+
+**Edge builds are not enabled for your organization.** `build.sh` registers the edge copy, then
+the build itself is refused, and the script exits with status 1:
+
+```
+POST /api/agents/packages -> 403: building `edge` packages is not enabled for this organization. A `platform` package, which runs on the platform's own workers, is available to every organization Contact support@archetypeai.dev to unlock it.
+  Edge builds are switched on per organization, and yours is not enabled yet: contact Archetype AI support (support@archetypeai.dev) to enable it. Packages already built can still be downloaded with --package-id.
+cpu: no package (see above)
+
+not built: cpu
+```
+
+Contact support@archetypeai.dev with your organization's name. Once it is enabled, run the same
+`build.sh` command again: it reuses the edge copy it already registered.
+
+| you see | why | what to do |
+|---|---|---|
+| `blueprint validation (agent_runtime check …) failed` | you built a platform blueprint directly | build through `build.sh` (or `make_edge_blueprint.py` first) |
+| the runtime keeps restarting, `libcuda.so.1` in its log | a GPU image on a host without the NVIDIA runtime | on a Thor use `--runtime nvidia -e NVIDIA_VISIBLE_DEVICES=all`; elsewhere `--gpus all` |
+| the scripts use another endpoint than `.env.prod`'s | your shell profile exports `ATAI_API_KEY` / `ATAI_API_ENDPOINT` | the scripts load `.env.prod` over them; for hand-run Python, `set -a; . ./.env.prod; set +a` |
+| `rsync` prints 100% but the file isn't on the device (zsh) | zsh reads `$H:e…` as a variable modifier | write `${H}:path`, not `$H:path` |
+| `Permission denied` writing `/data` on Linux | the container's user can't write the mount | add `--user "$(id -u):$(id -g)"` |
+| a port is already in use | another agent container uses 9091–9093 | `install.sh --port-base 9491`, or map other host ports |
+
+## Files
+
+| file | what it is |
+|---|---|
+| `examples/omega-encoder-agent/build.sh` | Register an agent's edge copy and build its images (all agents). |
+| `examples/omega-encoder-agent/install.sh` | Download, check and load an image on a device, with its key, data, clients and scripts (all agents). |
+| `examples/omega-encoder-agent/{file,http,websocket,mqtt}.sh` | Run a sensor agent over each transport, on the device. |
+| `examples/fusion-model/chat.sh`, `examples/tva/run.sh`, `examples/mga/run.sh` | Run the GPU agents on the device. |
+| `make_edge_blueprint.py` | Register an edge-ready copy of a blueprint for one transport. |
+| `build_edge_image.py` | Build, download, verify and export an edge image, and print its `docker run` command. |
+| `edge_project.py` | Find or create an agent's "Edge Package - &lt;agent&gt;" project. |
+| `clients/` | Small Python clients: HTTP, WebSocket, chat and video queries, and a sample CSV writer. |
+| `docs/` | One guide per agent. |
+| `.env.example` | Template for `.env.prod`: `ATAI_API_KEY` and `ATAI_API_ENDPOINT`. |
+
+## License
+
+[Apache License 2.0](LICENSE).
