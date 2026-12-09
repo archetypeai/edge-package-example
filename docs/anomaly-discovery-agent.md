@@ -109,8 +109,9 @@ bash examples/omega-encoder-agent/mqtt.sh
 ```
 
 Run them with no arguments. That runs case `a`, the blueprint as built: window 48, step 8.
-**Do not use `all` or another window.** The detector was fitted at 48 / 8, so a session or a
-`values:` with another window would score windows the detector has never seen.
+**Do not use `all` or another window.** The detector was fitted at 48 / 8, and the runtime refuses
+any `window_size` or `step_size` in `values:` or a session, even 48 / 8 itself. To use another
+window, fit a new detector at it (see [Use another window](#use-another-window)).
 
 | route | what the script does | expected on the 96-row sample |
 |---|---|---|
@@ -159,6 +160,35 @@ Case `a` on the 96-row sample (7 windows):
 | MQTT, start to 7 messages | 7 messages | 35 s | 8 s | 14 s |
 | websocket | 7 results | 7 results | 7 results | 7 results |
 | image | 0.8 GB | the MacBook's | 2.7 GB | 2.7 GB |
+
+## Use another window
+
+The window is part of the fitted model: the detector learned what normal looks like from windows of
+48 rows taken every 8, and its scores mean nothing for other windows. So another window means a new
+detector and a new image, not a setting. The runtime enforces this: a `window_size` or `step_size`
+value on a fitted detector stops the agent at start with
+`blueprint resolve error: step_size: the model fitted in detection_head depends on it`.
+
+1. Check the window suits the data, then fit at it, in the TEP quickstart:
+
+   ```sh
+   python3 prep/run_preflight.py --window-size 96 --step-size 16
+   python3 fit/optimize.py --new --window 96 --step 16
+   python3 fit/calibrate.py
+   python3 fit/operating_point.py --false-alarms-per-week 1 --windows-in-a-row 3
+   python3 fit/test.py
+   python3 fit/app_blueprint.py      # then read the new id as in step 1
+   ```
+
+2. Build it under a new key, so it doesn't replace the 48 / 8 image:
+
+   ```sh
+   bash examples/omega-encoder-agent/build.sh --env prod \
+     --source blp_… --key ad-tep-w96-s16 cpu
+   ```
+
+3. Install and run it as above, with `--key ad-tep-w96-s16`. The scripts read the built window from
+   the blueprint, so case `a` runs at 96 / 16.
 
 ## How it differs from the Omega Encoder Agent
 

@@ -277,6 +277,11 @@ For example, the Omega Encoder Agent's window (`window_size`, `step_size`) can b
 container or per session, so one image serves windows of 256, 512 and 1,024. An Anomaly
 Discovery Agent's `output_embeddings` can be changed at build time or per container.
 
+**A fitted model's window can't be changed.** The Anomaly Discovery Agent's detector was fitted at
+one window, and the runtime refuses any `window_size` or `step_size` value for it, even the same
+one. For another window, fit a new detector and build a new image
+([how](docs/anomaly-discovery-agent.md#use-another-window)).
+
 ## Clean up
 
 ```sh
