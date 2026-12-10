@@ -168,23 +168,21 @@ See [Settings](../README.md#settings) for the container's `config.yaml`.
 
 ## Measured
 
-`run.sh` on the tire-change video (173 s, 5.7 MB, narrated). The platform's manual for it has 15
-steps.
+`run.sh` on the tire-change video in `data-mga`, on a Jetson Thor whose memory was freed first.
+Production builds, December 2026: an image built as `wolfi-cuda110` (2026-12-09) and today's single
+GPU image, `wolfi-cuda` (2026-12-10).
 
-| | DGX Spark | Jetson Thor |
+| Jetson Thor | `wolfi-cuda110` | `wolfi-cuda` |
 |---|---|---|
-| load, first time after the image is loaded | ~15 min | 18-28 min |
-| load, weights still in the page cache | 103-190 s | |
-| manual, video by path (first request) | 135-318 s, 28 steps | 256 s-29 min, 16 steps |
-| manual, video inline (7.57 MB), warm | 34-36 s, the same 28 | 33 s, the same 16 |
+| load, from start to ready | 389 s | 390 s |
+| manual, video by path (first request) | 65.8 s, 10 steps | 65.8 s, 10 steps |
+| manual, video inline (7.57 MB) | 18.0 s, the same 10 | 18.0 s, the same 10 |
 
-- Both devices follow the video in order, in the platform's wording. "Stop your car safely on a
-  firm level surface, away from traffic if possible." is step 1 on both devices and the platform.
-- The Thor's manual matches the platform's almost step for step.
-- The Spark's splits finer and adds the narration's warnings and tips, plus steps that are not
-  actions ("Wait for the intro music to finish.").
-- Each device gives the same answer every time, by path and inline. The two devices differ from
-  each other.
+- Both images write the same manual, word for word, by path and inline: from "Stop the car safely
+  on a firm level surface and set up a warning triangle and hazard lights." to "Lower the car
+  completely, remove the jack, and store the tools and flat tire properly."
+- The platform's manual for this video has 21 steps: the device's merges several of them into one.
+- **DGX Spark:** images built today fail at start-up (see the status note at the top).
 
 When you are done, see [Clean up](../README.md#clean-up). For other problems, see
 [Troubleshooting](../README.md#troubleshooting).

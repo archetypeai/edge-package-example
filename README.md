@@ -258,10 +258,11 @@ other devices with the same architecture, GPU generation and Docker setup should
 | **Task Verification Agent** | — no CPU image | — no CPU image | ⚠️ current builds don't start (known issue) | ✅ O-ring clip, 3 of 3 verdicts |
 | **Manual Generation Agent** | — no CPU image | — no CPU image | ⚠️ current builds don't start (known issue) | ✅ manual of the tire-change video |
 
-¹ The Thor results were measured with images built as `wolfi-cuda110`, before one `wolfi-cuda` image
-served every NVIDIA board. The `wolfi-cuda` Omega Encoder Agent image was then run on the Thor on
-2026-12-10: every route and window case passed, with embeddings identical to the earlier image's
-(cosine 1.000000).
+¹ The Thor results were first measured with images built as `wolfi-cuda110`, before one `wolfi-cuda`
+image served every NVIDIA board. On 2026-12-10 the `wolfi-cuda` images were run on the Thor again:
+the Omega Encoder Agent passed every route and window case, with embeddings identical to the earlier
+image's (cosine 1.000000); Fusion answered text, image and video; TVA matched the platform's 3 of 3
+verdicts; MGA wrote the same 10-step manual. Load times and request times matched the earlier runs.
 
 Fusion, TVA and MGA run on the GPU devices only: Newton-Fusion is compiled into the CUDA runtimes
 alone, and its ~37 GB of weights would not fit a Mac's Docker VM or a Pi's 8 GB anyway.

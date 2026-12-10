@@ -177,10 +177,11 @@ Case `a` on the 96-row sample (7 windows):
 | websocket | 7 results | 7 results | 7 results | 7 results |
 | image | 0.8 GB | the MacBook's | 2.7 GB | 2.7 GB |
 
-¹ The Thor results were measured with images built as `wolfi-cuda110`, before one `wolfi-cuda` image
-served every NVIDIA board. The `wolfi-cuda` Omega Encoder Agent image was then run on the Thor on
-2026-12-10: every route and window case passed, with embeddings identical to the earlier image's
-(cosine 1.000000).
+¹ The Thor results were first measured with images built as `wolfi-cuda110`, before one `wolfi-cuda`
+image served every NVIDIA board. On 2026-12-10 the `wolfi-cuda` images were run on the Thor again:
+the Omega Encoder Agent passed every route and window case, with embeddings identical to the earlier
+image's (cosine 1.000000); Fusion answered text, image and video; TVA matched the platform's 3 of 3
+verdicts; MGA wrote the same 10-step manual. Load times and request times matched the earlier runs.
 
 ## Use another window
 

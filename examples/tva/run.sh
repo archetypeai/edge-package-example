@@ -34,9 +34,9 @@ Y
     -v "$PWD/tva.yaml:/app/config.yaml:ro" -v "$PWD/data:/media:ro" \
     -e AGENT_ASSET_KEY="$KEY" "agent-delivery:$PKG" >/dev/null || exit 1
 fi
-curl -sf localhost:$ADMIN_PORT/readyz >/dev/null || echo "loading the model (up to ${WAIT_READY}s; Ctrl-C leaves it loading, and a rerun picks it up)"
+curl -sf --max-time 5 localhost:$ADMIN_PORT/readyz >/dev/null || echo "loading the model (up to ${WAIT_READY}s; Ctrl-C leaves it loading, and a rerun picks it up)"
 t0=$SECONDS
-until curl -sf localhost:$ADMIN_PORT/readyz >/dev/null; do
+until curl -sf --max-time 5 localhost:$ADMIN_PORT/readyz >/dev/null; do
   if [ $((SECONDS - t0)) -ge "$WAIT_READY" ] || [ "$(docker inspect -f '{{.State.Running}}' $C 2>/dev/null)" != true ] \
      || docker logs $C 2>&1 | grep -q 'autostart step failed'; then
     echo "not ready after $((SECONDS - t0))s:"; docker logs $C 2>&1 | grep -E 'ERROR|failed' | tail -3; exit 1

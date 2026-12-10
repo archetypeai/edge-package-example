@@ -181,21 +181,24 @@ changes from run to run.
 
 ## Measured
 
-`chat.sh` on the clip above (21.6 s, 640x480, 5.4 MB) and one frame of it, with an image built as in
-step 1 (`gpu_memory_utilization=0.7`, `transcribe_audio=false`), on a Jetson Thor whose memory was
-freed first. Measured on production builds, December 2026.
+`chat.sh` on the clip above (21.6 s, 640x480, 5.4 MB) and one frame of it, with
+`gpu_memory_utilization=0.7` and `transcribe_audio=false`, on a Jetson Thor whose memory was freed
+first. Production builds, December 2026: the first column with an image built as `wolfi-cuda110`
+(2026-12-09), the second with today's single GPU image, `wolfi-cuda` (2026-12-10).
 
-| | Jetson Thor |
-|---|---|
-| load, from start to ready | 460 s |
-| text (2 sentences) | 1.8 s, 50 tokens |
-| image, inline (0.02 MB) | 11.3 s, 333 tokens |
-| video, by path | 5.1 s, 49 tokens |
-| video, inline (7.25 MB) | 4.6 s, 97 tokens |
+| Jetson Thor | `wolfi-cuda110` | `wolfi-cuda` |
+|---|---|---|
+| load, from start to ready | 460 s | 458 s |
+| text | 1.8 s, 50 tokens | 17.0 s, 530 tokens |
+| image, inline (0.02 MB) | 11.3 s, 333 tokens | 23.8 s, 725 tokens |
+| video, by path | 5.1 s, 49 tokens | 6.7 s, 99 tokens |
+| video, inline (7.25 MB) | 4.6 s, 97 tokens | 3.5 s, 64 tokens |
 
-- Each new container compiles its GPU kernels while it loads, which is most of the load time.
-- The two video answers describe the same steps in different detail: decoding is not fully
-  deterministic, so wording varies between requests.
+- Time per request follows the answer's length: the same question got a 2-sentence answer one day
+  and a longer one the next. Decoding is not fully deterministic, so wording varies between
+  requests.
+- Each new container compiles its GPU kernels while it loads, which is most of the load time. While
+  it loads, port 9091 doesn't answer at all; give `curl` a timeout (`--max-time 5`).
 - **DGX Spark:** images built today fail at start-up (see the status note at the top), so there are
   no Spark numbers for current builds yet.
 

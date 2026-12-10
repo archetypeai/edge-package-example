@@ -60,7 +60,7 @@ wait_until() {
 }
 
 wait_ready() {
-  for _ in $(seq 90); do curl -sf "localhost:$ADMIN_PORT/readyz" >/dev/null && return 0; sleep 1; done
+  for _ in $(seq 90); do curl -sf --max-time 5 "localhost:$ADMIN_PORT/readyz" >/dev/null && return 0; sleep 1; done
   echo "   not ready on :$ADMIN_PORT"; return 1
 }
 

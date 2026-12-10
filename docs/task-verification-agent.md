@@ -161,22 +161,26 @@ See [Settings](../README.md#settings) for the container's `config.yaml`.
 
 ## Measured
 
-`run.sh` on the O-ring clip (21.6 s, 5.4 MB) against its 3-step SOP.
+`run.sh` on the O-ring clip (21.6 s, 5.4 MB) against its 3-step SOP, on a Jetson Thor whose memory
+was freed first. Production builds, December 2026: an image built as `wolfi-cuda110` (2026-12-09)
+and today's single GPU image, `wolfi-cuda` (2026-12-10).
 
-| SOP step | DGX Spark | Jetson Thor | platform |
-|---|---|---|---|
-| 1. install the O-ring into the blue cap | PASSED (0-10 s) | PASSED (0-10 s) | PASSED |
-| 2. thread the cap onto the manifold by hand | PASSED (10-19 s) | PASSED (10-19 s) | PASSED |
-| 3. tighten with a wrench to torque | MISSING | MISSING | MISSING |
-
-| | DGX Spark | Jetson Thor |
+| SOP step | Jetson Thor (both images) | platform |
 |---|---|---|
-| load | 111-140 s | 236-607 s |
-| first request, video by path | ~49 s | 13-16 min |
-| video inline (7.25 MB), warm | 5.2-5.3 s | 8.3 s |
+| 1. install the O-ring into the blue cap | PASSED (0-10 s) | PASSED |
+| 2. thread the cap onto the manifold by hand | PASSED (10-19 s) | PASSED |
+| 3. tighten with a wrench to torque | MISSING | MISSING |
 
-Both devices give the same verdicts and the same reasons, by path and inline, and match the
-platform's.
+| Jetson Thor | `wolfi-cuda110` | `wolfi-cuda` |
+|---|---|---|
+| load, from start to ready | 388 s | 391 s |
+| video by path | 7.6 s | 7.6 s |
+| video inline (7.25 MB) | 5.5 s | 5.5 s |
+
+- The same verdicts and reasons, by path and inline, matching the platform's.
+- The image carries its own speech-to-text model (`whisper-base`) and runs it on the GPU, so the
+  agent needs nothing from the platform.
+- **DGX Spark:** images built today fail at start-up (see the status note at the top).
 
 When you are done, see [Clean up](../README.md#clean-up). For other problems, see
 [Troubleshooting](../README.md#troubleshooting).
