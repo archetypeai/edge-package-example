@@ -182,23 +182,23 @@ changes from run to run.
 
 ## Measured
 
-`chat.sh` with reasoning off, on the clip above (21.6 s, 640x480, 5.4 MB) and one frame of it.
-Request times are once warm.
+`chat.sh` on the clip above (21.6 s, 640x480, 5.4 MB) and one frame of it, with an image built as in
+step 1 (`gpu_memory_utilization=0.7`, `transcribe_audio=false`), on a Jetson Thor whose memory was
+freed first. Measured on production builds, December 2026.
 
-| | DGX Spark | Jetson Thor |
-|---|---|---|
-| load, first time after the image is loaded | 2-17 min | 30-75 min |
-| load, weights still in the page cache | 128-187 s | 615 s |
-| text (2 sentences) | 12.3 s, 479 tokens | 34.4 s, 853 tokens |
-| image, inline (0.02 MB) | 6.8 s, 260 tokens | 7.5 s, 171 tokens |
-| video, by path | 3.1 s, 85 tokens | 6.7 s, 121 tokens |
-| video, inline (7.25 MB) | 3.1-3.3 s, same answer | 6.7-6.8 s, same answer |
+| | Jetson Thor |
+|---|---|
+| load, from start to ready | 460 s |
+| text (2 sentences) | 1.8 s, 50 tokens |
+| image, inline (0.02 MB) | 11.3 s, 333 tokens |
+| video, by path | 5.1 s, 49 tokens |
+| video, inline (7.25 MB) | 4.6 s, 97 tokens |
 
-- The first requests after a load are slower: on the Thor, text ~80 s, image ~54 s, the video by
-  path up to ~150 s.
-- On the Thor, after the weights are in memory, the runtime works for ~10 more minutes before it
-  reports ready.
-- The text answers use more tokens because the model reasons anyway; `chat.py` hides that part.
+- Each new container compiles its GPU kernels while it loads, which is most of the load time.
+- The two video answers describe the same steps in different detail: decoding is not fully
+  deterministic, so wording varies between requests.
+- **DGX Spark:** images built today fail at start-up (see the status note at the top), so there are
+  no Spark numbers for current builds yet.
 
 When you are done, see [Clean up](../README.md#clean-up). For other problems, see
 [Troubleshooting](../README.md#troubleshooting).
