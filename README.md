@@ -91,14 +91,15 @@ bash examples/omega-encoder-agent/http.sh
 
 For a Raspberry Pi, DGX Spark or Jetson Thor, give `install.sh` the device type and its SSH
 address instead of `mac`, for example `pi user@my-pi`, `spark user@my-spark` or
-`thor user@my-thor`. Build the matching flavor first: `cpu` for a Mac or Pi, `spark`, `thor`.
+`thor user@my-thor`. Build the matching flavor first: `cpu` for a Mac or Pi, `gpu` for a Spark or
+Thor (one image serves both).
 
 ## Build
 
 ```sh
 bash examples/omega-encoder-agent/build.sh --env prod \
   (--source-key <canonical key> | --source blp_…) --key <name> [--transport http] [--set NAME=VALUE …] \
-  cpu|spark|thor …
+  cpu|gpu …
 ```
 
 | option | what it does |
@@ -110,7 +111,7 @@ bash examples/omega-encoder-agent/build.sh --env prod \
 | `--set NAME=VALUE` | change a blueprint value in the copy; it becomes the image's default (see [Settings](#settings)) |
 | `--key-file FILE` | use your own age key file instead of a new key per build (see [Keys](#keys)) |
 | `--agent NAME` / `--project prj_…` | which "Edge Package - &lt;agent&gt;" project to use (guessed from `--key`), or a project of your choice |
-| `cpu`, `spark`, `thor` | the images to build, one per device type (see [Flavors](#flavors)) |
+| `cpu`, `gpu` | the images to build: `cpu` for a Mac or Raspberry Pi, `gpu` for a DGX Spark or Jetson Thor (see [Flavors](#flavors)). `spark` and `thor` still work, as `gpu` |
 
 `build.sh` records what it made in `packages.prod.<key>.env` (the edge copy and each package id)
 and keeps each image's private key in `delivery-prod-<key>-<flavor>/asset-key.txt`. Run it again
@@ -187,45 +188,48 @@ command can't, even with the right key.
 ## Flavors
 
 An image runs only on the architecture it was built for (`--arch`), with the runtime it was built
-with (`--flavor`). GPU flavors are compiled for one GPU generation (CUDA compute capability), so
-some exist for one architecture only:
+with (`--flavor`):
 
 | `--flavor` | runtime | `arm64` | `amd64` |
 |---|---|---|---|
 | `wolfi` (default) | CPU, Wolfi base | ✅ | ✅ |
 | `ubuntu` | CPU, Ubuntu base | ✅ | ✅ |
-| `wolfi-cuda` | GPU, the architecture's default generation | ✅ GB10 / DGX Spark (sm_121) | ✅ L40S, L4, RTX 40xx (sm_89) |
-| `wolfi-cuda90` | GPU, H100 / H200 (sm_90) | ❌ | ✅ |
-| `wolfi-cuda110` | GPU, Jetson Thor T5000 / T4000 (sm_110) | ✅ | ❌ |
-| `wolfi-cuda120` | GPU, RTX Blackwell (sm_120) | ❌ | ✅ |
+| `wolfi-cuda` | GPU, every NVIDIA board of the architecture | ✅ DGX Spark (GB10), Jetson Thor | ✅ e.g. H100, L40S, RTX Blackwell |
 
-`build.sh` builds the three tested `arm64` images by name; for any other pair, including
-`amd64`, call `build_edge_image.py` with `--arch` and `--flavor` (see [Keys](#keys) for an example):
+**One GPU image per architecture.** The runtime compiles its GPU kernels on the device when it
+starts, for the GPU it finds, so the same `wolfi-cuda` image runs on a DGX Spark and a Jetson Thor.
+The older per-GPU names `wolfi-cuda90`, `wolfi-cuda110` and `wolfi-cuda120` are still accepted by
+the platform and build `wolfi-cuda`; packages built with them before December 2026 keep reporting
+the old name, and still run on the device they were built for.
 
-| `build.sh` | `--arch` / `--flavor` | device | `docker run` GPU flags |
+`build.sh` builds the two tested `arm64` images by name; for `amd64`, call `build_edge_image.py`
+with `--arch` and `--flavor` (see [Keys](#keys) for an example). The image is the same on every
+GPU device; only the `docker run` flags differ, and `install.sh` picks them from the device name:
+
+| `build.sh` | `--arch` / `--flavor` | device (`install.sh` name) | `docker run` GPU flags |
 |---|---|---|---|
-| `cpu` | `arm64` / `wolfi` | Apple Silicon Mac, Raspberry Pi 5, any arm64 Linux | none |
-| `spark` | `arm64` / `wolfi-cuda` | NVIDIA DGX Spark (GB10) | `--gpus all` |
-| `thor` | `arm64` / `wolfi-cuda110` | NVIDIA Jetson AGX Thor | `--runtime nvidia -e NVIDIA_VISIBLE_DEVICES=all` |
+| `cpu` | `arm64` / `wolfi` | Apple Silicon Mac (`mac`), Raspberry Pi 5 (`pi`), any arm64 Linux | none |
+| `gpu` | `arm64` / `wolfi-cuda` | NVIDIA DGX Spark (`spark`) | `--gpus all` |
+| `gpu` | `arm64` / `wolfi-cuda` | NVIDIA Jetson AGX Thor (`thor`) | `--runtime nvidia -e NVIDIA_VISIBLE_DEVICES=all` (Jetson refuses `--gpus`) |
 | — | `amd64` / `wolfi` | x86-64 Linux (CPU) | none |
-| — | `amd64` / `wolfi-cuda`, `wolfi-cuda90`, `wolfi-cuda120` | x86-64 Linux with an NVIDIA GPU (see the table above) | `--gpus all` |
+| — | `amd64` / `wolfi-cuda` | x86-64 Linux with an NVIDIA GPU | `--gpus all` |
 
 The `amd64` images are built with `build_edge_image.py --arch amd64 --flavor …` directly. The
 CPU one (`wolfi`) was checked under emulation on an Apple Silicon Mac (the Omega Encoder Agent over
 HTTP, with sessions); none has been tested on an x86 device or GPU yet.
 
 - **A ❌ pair** is refused with a 400 when the package is created, before any build starts.
-- **Fusion, TVA and MGA need a `wolfi-cuda*` flavor**: Newton-Fusion is only in the CUDA runtimes.
+- **Fusion, TVA and MGA need `wolfi-cuda`**: Newton-Fusion is only in the CUDA runtimes.
 - **GPU flavors need the platform's GPU builder.** If it is not available to you, the build is
   refused with a 501; contact support@archetypeai.dev.
-- **A `wolfi-cuda*` image runs only on an NVIDIA GPU host**, with `--gpus all` (on a Jetson Thor:
+- **A `wolfi-cuda` image runs only on an NVIDIA GPU host**, with `--gpus all` (on a Jetson Thor:
   `--runtime nvidia -e NVIDIA_VISIBLE_DEVICES=all`). The NVIDIA driver library `libcuda.so.1` is
   not in the image: Docker mounts it from the host through the NVIDIA Container Toolkit. There is
   no CPU fallback. Without a GPU the runtime exits at once (`error while loading shared libraries:
   libcuda.so.1`) and the supervisor keeps restarting it, so `docker ps` still says "running".
 - **Wolfi** is Chainguard's Linux distribution made for container images: minimal (the image has no
   shell, which is why `build_edge_image.py` reads it with `docker export`), patched quickly, and
-  glibc-based. `wolfi-cuda*` is the same base with the CUDA libraries added.
+  glibc-based. `wolfi-cuda` is the same base with the CUDA libraries added.
 - **`ubuntu`** is the same CPU agent on an Ubuntu base, for a device whose glibc the Wolfi build is
   too new for. In Docker an image brings its own glibc, so `wolfi` is the one to use there.
 - **`amd64` on an Apple Silicon Mac** runs only under emulation, slowly. Test it on an x86 machine.
@@ -244,8 +248,8 @@ other devices with the same architecture, GPU generation and Docker setup should
 | GPU driver / CUDA | — (no GPU in Docker) | — | 595.71.05 / CUDA 13.2 | 595.78 / CUDA 13.2 |
 | Docker | Docker Desktop 4.71.0 (Engine 29.4.1) | 29.8.1 | 29.2.1, default runtime `nvidia` | 29.1.3, default runtime `runc` |
 | NVIDIA Container Toolkit | — | — | 1.19.1 | 1.19.1 |
-| `build.sh` / `install.sh` name | `cpu` / `mac` | `cpu` / `pi` | `spark` / `spark` | `thor` / `thor` |
-| image flavor (`--arch arm64`) | `wolfi` (CPU) | `wolfi` (CPU), the same image as the Mac | `wolfi-cuda` (sm_121) | `wolfi-cuda110` (sm_110) |
+| `build.sh` / `install.sh` name | `cpu` / `mac` | `cpu` / `pi` | `gpu` / `spark` | `gpu` / `thor` |
+| image flavor (`--arch arm64`) | `wolfi` (CPU) | `wolfi` (CPU), the same image as the Mac | `wolfi-cuda` | `wolfi-cuda`, the same image as the Spark¹ |
 | GPU flags for `docker run` | none | none | `--gpus all` | `--runtime nvidia -e NVIDIA_VISIBLE_DEVICES=all` |
 | Python (clients) | 3.14 | 3.13 (`python3-venv` installed) | 3.12 | 3.12 |
 | **Omega Encoder Agent** | ✅ every route, every window option | ✅ every route, every window option | ✅ every route, every window option | ✅ every route, every window option |
@@ -253,6 +257,11 @@ other devices with the same architecture, GPU generation and Docker setup should
 | **Fusion model** | — no CPU image | — no CPU image | ⚠️ current builds don't start (known issue) | ✅ text, image, video (`gpu_memory_utilization=0.7`, `transcribe_audio=false`) |
 | **Task Verification Agent** | — no CPU image | — no CPU image | ⚠️ current builds don't start (known issue) | ✅ O-ring clip, 3 of 3 verdicts |
 | **Manual Generation Agent** | — no CPU image | — no CPU image | ⚠️ current builds don't start (known issue) | ✅ manual of the tire-change video |
+
+¹ The Thor results were measured with images built as `wolfi-cuda110`, before one `wolfi-cuda` image
+served every NVIDIA board. The `wolfi-cuda` Omega Encoder Agent image was then run on the Thor on
+2026-12-10: every route and window case passed, with embeddings identical to the earlier image's
+(cosine 1.000000).
 
 Fusion, TVA and MGA run on the GPU devices only: Newton-Fusion is compiled into the CUDA runtimes
 alone, and its ~37 GB of weights would not fit a Mac's Docker VM or a Pi's 8 GB anyway.
@@ -292,7 +301,8 @@ the run scripts.
 ## Run
 
 Every image takes its private key as `AGENT_ASSET_KEY` and serves `/healthz`, `/readyz` and
-`/metrics` on port 9091. Without the key the runtime refuses to start. The scripts in each
+`/metrics` on port 9091. Without the key the agent doesn't load: `/readyz` answers `503`, and the
+log says the blueprint is encrypted but no asset key was supplied. The scripts in each
 agent's guide start the container for you; by hand:
 
 ```sh

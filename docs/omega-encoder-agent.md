@@ -35,11 +35,11 @@ platform.
   ATAI_API_ENDPOINT=https://platform.u1.archetypeai.app/api
   ```
 
-- A device with Docker. One image is built per flavor:
+- A device with Docker. One image is built per flavor, `cpu` or `gpu`:
 
   | | MacBook (Apple Silicon) | Raspberry Pi 5 | NVIDIA DGX Spark | NVIDIA Jetson AGX Thor |
   |---|---|---|---|---|
-  | build flavor | `cpu` (`wolfi`) | `cpu` (`wolfi`), the MacBook's image | `spark` (`wolfi-cuda`) | `thor` (`wolfi-cuda110`) |
+  | build flavor | `cpu` (`wolfi`) | `cpu` (`wolfi`), the MacBook's image | `gpu` (`wolfi-cuda`) | `gpu` (`wolfi-cuda`), the Spark's image |
   | install name | `mac` | `pi` | `spark` | `thor` |
   | GPU flags | none | none | `--gpus all` | `--runtime nvidia -e NVIDIA_VISIBLE_DEVICES=all` |
   | image size | 0.8 GB | 0.8 GB | 2.7 GB | 2.7 GB |
@@ -75,7 +75,7 @@ builds one image per flavor you name:
 
 ```sh
 bash examples/omega-encoder-agent/build.sh --env prod \
-  --source-key omega-embeddings --key omega-encoder-agent-http-minimal  cpu spark thor
+  --source-key omega-embeddings --key omega-encoder-agent-http-minimal  cpu gpu
 ```
 
 - `--source-key omega-embeddings` copies the platform's blueprint. To build your own copy instead,
@@ -399,7 +399,7 @@ A quick check is the first number of the first channel, `torque_current[0]`:
 The `http.sh all` cases on the AURSAD operation (1,024 rows), one warm request each, plus the first
 request after start (GPU warm-up) and the image builds:
 
-| | MacBook (`wolfi`) | Raspberry Pi 5 (`wolfi`) | DGX Spark (`wolfi-cuda`) | Jetson Thor (`wolfi-cuda110`) |
+| | MacBook (`wolfi`) | Raspberry Pi 5 (`wolfi`) | DGX Spark (`wolfi-cuda`) | Jetson Thor (`wolfi-cuda110`)¹ |
 |---|---|---|---|---|
 | a: built window 1,024 (1 window) | 643 ms | 2,214 ms | 24 ms | 62 ms |
 | b: window 256, `values:` (4 windows) | 1,643 ms | 8,136 ms | 84 ms | 212 ms |
@@ -407,6 +407,11 @@ request after start (GPU warm-up) and the image builds:
 | d: window 256, step 128 (7 windows) | 3,639 ms | 14,347 ms | 275 ms | 368 ms |
 | first request after start (warm-up) | not measured | about the same as warm | ~6.4 s | ~13 s |
 | image, build time | 0.8 GB, ~1 min | (the MacBook's) | 2.7 GB, ~3 min | 2.7 GB, ~1 min |
+
+¹ The Thor results were measured with images built as `wolfi-cuda110`, before one `wolfi-cuda` image
+served every NVIDIA board. The `wolfi-cuda` Omega Encoder Agent image was then run on the Thor on
+2026-12-10: every route and window case passed, with embeddings identical to the earlier image's
+(cosine 1.000000).
 
 Every route (file, http, websocket, MQTT) returned the expected windows on all four devices.
 

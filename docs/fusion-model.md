@@ -12,8 +12,8 @@ Raspberry Pi.
 
 | device | build flavor | image size |
 |---|---|---|
-| DGX Spark | `spark` (`wolfi-cuda`) | 39.3 GB |
-| Jetson AGX Thor | `thor` (`wolfi-cuda110`) | 39.3 GB |
+| DGX Spark | `gpu` (`wolfi-cuda`), `install.sh … spark` | 39.3 GB |
+| Jetson AGX Thor | `gpu` (`wolfi-cuda`), the same image, `install.sh … thor` | 39.3 GB |
 
 `install.sh` sets the right Docker GPU flags for each device ([Flavors](../README.md#flavors)).
 
@@ -37,7 +37,7 @@ On your laptop, in the repo folder:
 ```sh
 bash examples/omega-encoder-agent/build.sh --env prod --source-key newton-fusion-1-0 \
   --key newton-fusion-1-0-http --transport http \
-  --set gpu_memory_utilization=0.7 --set transcribe_audio=false  thor
+  --set gpu_memory_utilization=0.7 --set transcribe_audio=false  gpu
 ```
 
 Both settings are needed for an edge image today:
@@ -52,8 +52,7 @@ Both settings are needed for an edge image today:
   available on the edge for now.
 
 This registers an edge copy of `newton-fusion-1-0` in your "Edge Package - Newton Fusion" project,
-then builds one image per flavor. Build only the flavor you need: `spark` for a DGX Spark, `thor`
-for a Jetson Thor. Each build takes ~25 min.
+then builds one GPU image (`gpu`) that runs on a DGX Spark and a Jetson Thor. The build takes ~25 min.
 
 The package ids go in `packages.prod.newton-fusion-1-0-http.env`, and each image's private key in
 `delivery-prod-newton-fusion-1-0-http-<flavor>/`. Back the keys up: nothing else opens the images

@@ -21,7 +21,8 @@
 #                     data-tva: TVA's clip, its SOP and the platform's verdict)
 #   --port-base N     the device's ports: admin N, websocket N+1, http N+2 (default 9091)
 #   --flavor cpu      install the CPU image instead of the device's GPU one (any arm64 device runs
-#                     it); pair it with --as, e.g. --as <you>-cpu, to keep both side by side
+#                     it); pair it with --as, e.g. --as <you>-cpu, to keep both side by side.
+#                     A Spark and a Thor otherwise install the one GPU image (build.sh ... gpu)
 #   --as NAME         your name on a shared device (default: your login); folder ~/edge-<key>-<you>,
 #                     containers edge-<you>-…, so people sharing a device don't collide
 #   --background      run detached (nohup, and caffeinate on a Mac so it doesn't sleep), logging to
@@ -49,7 +50,7 @@ while [ $# -gt 0 ]; do
     --port-base) PORT_BASE=${2:?--port-base needs a value}; shift 2 ;;
     --as) ME=${2:?--as needs a value}; shift 2 ;;
     --key) KEY=${2:?--key needs a value}; shift 2 ;;
-    --flavor) FLAV_IN=${2:?--flavor needs cpu, spark or thor}; shift 2 ;;
+    --flavor) FLAV_IN=${2:?--flavor needs cpu or gpu}; shift 2 ;;
     --data) DATA_IN=${2:?--data needs a value}; shift 2 ;;
     *) POS+=("$1"); shift ;;
   esac
@@ -59,22 +60,24 @@ DEV=${POS[0]:-}; H=${POS[1]:-local}
 case $DEV in
   mac) FLAV=cpu; GPU=""; H=local ;;
   pi) FLAV=cpu; GPU="" ;;
-  spark) FLAV=spark; GPU="--gpus all" ;;
-  thor) FLAV=thor; GPU="--runtime nvidia -e NVIDIA_VISIBLE_DEVICES=all" ;;   # JetPack refuses --gpus
+  spark) FLAV=gpu; GPU="--gpus all" ;;
+  thor) FLAV=gpu; GPU="--runtime nvidia -e NVIDIA_VISIBLE_DEVICES=all" ;;   # JetPack refuses --gpus
   *) echo "say the device: mac | pi | spark | thor"; exit 1 ;;
 esac
 # --flavor cpu: the CPU image on any arm64 device, a Spark or Thor included (no GPU flags)
 case $FLAV_IN in
   "") ;;
   cpu) FLAV=cpu; GPU="" ;;
-  spark|thor) [ "$FLAV_IN" = "$FLAV" ] || { echo "a $FLAV_IN image runs only on a $FLAV_IN"; exit 1; } ;;
-  *) echo "--flavor cpu | spark | thor"; exit 1 ;;
+  gpu) [ "$FLAV" = gpu ] || { echo "the gpu image needs a spark or thor"; exit 1; } ;;
+  *) echo "--flavor cpu | gpu"; exit 1 ;;
 esac
 [ "$H" != local ] || [ "$DEV" = mac ] || { echo "give the device's SSH address: install.sh --env $ENV_NAME $DEV user@host"; exit 1; }
 PACKAGES=packages.$ENV_NAME.$KEY.env
 [ -f "$PACKAGES" ] || { echo "no $PACKAGES: build first (build.sh --env $ENV_NAME --source blp_… --key $KEY $FLAV)"; exit 1; }
 . "./$PACKAGES"
 PKG=$(eval echo "\${PKG_$FLAV:-}"); OUT=$(eval echo "\${OUT_$FLAV:-}")
+# a build from before the one GPU image recorded it per device (PKG_spark, PKG_thor)
+if [ -z "$PKG" ] && [ "$FLAV" = gpu ]; then PKG=$(eval echo "\${PKG_$DEV:-}"); OUT=$(eval echo "\${OUT_$DEV:-}"); fi
 [ -n "$PKG" ] || { echo "no $FLAV package in $PACKAGES: build.sh --env $ENV_NAME --key $KEY $FLAV"; exit 1; }
 [ -f "$OUT/asset-key.txt" ] || { echo "no key in $OUT for $PKG"; exit 1; }
 DIR=edge-$KEY-$ME

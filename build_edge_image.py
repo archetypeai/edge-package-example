@@ -31,11 +31,11 @@ minted, the private half stays wherever you keep it, and the public key is recor
 (Jetson Thor, GB10) and runs natively on Apple Silicon; amd64 only for x86 devices.
 
 **Flavor picks the runtime.** `wolfi` (default) and `ubuntu` are CPU builds on either
-architecture. GPU builds are `wolfi-cuda*`, each compiled for one compute capability:
-`wolfi-cuda` (sm_121 GB10 on arm64, sm_89 on amd64), `wolfi-cuda90` (H100, amd64),
-`wolfi-cuda110` (Jetson Thor, arm64), `wolfi-cuda120` (RTX Blackwell, amd64). The platform
-refuses an impossible pair with a 400 naming what is available, and a GPU flavor where no CUDA
-builder runs with a 501.
+architecture. `wolfi-cuda` is the GPU build: one image per architecture serves every NVIDIA board
+of it (on arm64, the DGX Spark and the Jetson Thor), because the runtime compiles its GPU kernels
+on the device when it starts. The older names `wolfi-cuda90`, `wolfi-cuda110` and `wolfi-cuda120`
+are still accepted by the platform and build `wolfi-cuda`. A GPU flavor where no CUDA builder runs
+is refused with a 501.
 """
 
 from __future__ import annotations
@@ -68,7 +68,7 @@ PACKAGE_MANIFEST = "package-manifest.json"
 SEALED_PREFIX = "artifacts/"
 EDITABLE = ("config.yaml", "connectors/")
 
-FLAVORS = ["wolfi", "ubuntu", "wolfi-cuda", "wolfi-cuda90", "wolfi-cuda110", "wolfi-cuda120"]
+FLAVORS = ["wolfi", "ubuntu", "wolfi-cuda"]
 TERMINAL = {"ready", "failed", "cancelled", "interrupted"}
 
 
@@ -567,15 +567,16 @@ def print_run_instructions(
     # A CUDA image sees the GPU only when Docker passes it through (NVIDIA Container Toolkit).
     gpus = "--gpus all " if flavor.startswith("wolfi-cuda") else ""
     # Jetson (JetPack 7) refuses --gpus ("use the NVIDIA Container Runtime"), and its driver
-    # library is mounted only when the devices are asked for by environment.
-    if flavor == "wolfi-cuda110":
-        gpus = "--runtime nvidia -e NVIDIA_VISIBLE_DEVICES=all "
+    # library is mounted only when the devices are asked for by environment. The image is the same:
+    # the flags depend on the device, so both are printed below.
     # The image runs as uid 65532; on Linux it can write the mounted folder only as the host user.
     mount = '  --user "$(id -u):$(id -g)" -v "$PWD/data:/data" \\\n' if transport.kind == "file" else ""
     if sessions_file:
         mount = f'  -v "$PWD/{sessions_file}:/app/config.yaml:ro" \\\n'
 
     print(f"\n--- running it  ({arch}, {flavor}, {native}; transport: {transport.kind}) ---")
+    if gpus:
+        print("# on a Jetson (Thor), replace --gpus all with: --runtime nvidia -e NVIDIA_VISIBLE_DEVICES=all")
     if transport.kind == "file":
         print(
             f"mkdir -p data && cp <your input> data/{Path(transport.detail).name}"
@@ -622,7 +623,7 @@ def print_run_instructions(
     print("docker rm -f edge-agent")
     print("\nIf a port is taken, map another host port (-p 9391:9091) and pass it to curl / --url.")
     print(f"The image's own config.yaml and manifest are in {config_dir}.")
-    print(f"Without {ENV_ASSET_KEY} the runtime refuses to start.")
+    print(f"Without {ENV_ASSET_KEY} the agent does not load (/readyz answers 503).")
 
 
 # --- main -----------------------------------------------------------------------------------------

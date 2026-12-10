@@ -6,7 +6,7 @@
 #
 # The Omega Encoder Agent, from the platform's canonical blueprint:
 #   bash examples/omega-encoder-agent/build.sh --env prod \
-#     --source-key omega-embeddings --key omega-encoder-agent-http-minimal  cpu spark thor
+#     --source-key omega-embeddings --key omega-encoder-agent-http-minimal  cpu gpu
 #
 #   --source blp_…        the blueprint to copy (README step 1): a canonical one, a quickstart's copy,
 #                         or your own fitted on your data. Ids differ per environment.
@@ -27,7 +27,8 @@
 #   --set NAME=VALUE      a blueprint value baked in as the image's default, repeatable; e.g.
 #                         --set output_embeddings=true (an Anomaly Discovery Agent's embeddings).
 #                         Values can still be overridden per container at run time (values:)
-#   cpu | spark | thor    wolfi (MacBook, Raspberry Pi 5) | wolfi-cuda (DGX Spark) | wolfi-cuda110 (Jetson Thor)
+#   cpu | gpu             wolfi (MacBook, Raspberry Pi 5) | wolfi-cuda (DGX Spark and Jetson Thor: one image,
+#                         its GPU kernels compiled on the device). spark and thor still work, as gpu
 . "$(dirname "$0")/laptop.sh" "$@"
 PROJECT=""; AGENT=""; SOURCE=""; SOURCE_KEY=""; KEY=""; TRANSPORT=http-minimal; FLAVORS=(); SETS=(); FAILED=(); KEY_FILE=""
 while [ $# -gt 0 ]; do
@@ -44,7 +45,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$KEY" ] || { echo "say the edge copy's name: --key <name>"; exit 1; }
-[ ${#FLAVORS[@]} -gt 0 ] || { echo "name the flavors to build: cpu spark thor"; exit 1; }
+[ ${#FLAVORS[@]} -gt 0 ] || { echo "name the flavors to build: cpu gpu"; exit 1; }
 RECIP=()
 if [ -n "$KEY_FILE" ]; then
   grep -q '^AGE-SECRET-KEY-' "$KEY_FILE" 2>/dev/null || { echo "$KEY_FILE is not an age key file (make one with: age-keygen -o $KEY_FILE)"; exit 1; }
@@ -87,7 +88,12 @@ fi
 echo "blueprint: $BLUEPRINT ($KEY)"
 
 for F in "${FLAVORS[@]}"; do
-  case $F in cpu) FL=wolfi ;; spark) FL=wolfi-cuda ;; thor) FL=wolfi-cuda110 ;; *) echo "unknown flavor $F"; exit 1 ;; esac
+  case $F in
+    cpu) FL=wolfi ;;
+    gpu) FL=wolfi-cuda ;;
+    spark|thor) echo "$F: one GPU image now serves the DGX Spark and the Jetson Thor; building gpu"; F=gpu; FL=wolfi-cuda ;;
+    *) echo "unknown flavor $F (cpu or gpu)"; exit 1 ;;
+  esac
   OUT=delivery-$ENV_NAME-$KEY-$F
   if grep -q "^PKG_$F=" "$PACKAGES"; then echo "$F: already built ($(grep "^PKG_$F=" "$PACKAGES")), skipping"; continue; fi
   echo; echo "== $F ($FL)"

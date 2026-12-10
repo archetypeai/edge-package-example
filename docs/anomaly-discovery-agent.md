@@ -24,7 +24,7 @@ connection to the platform.
   ```
 
 - A device with Docker: an Apple Silicon MacBook or a Raspberry Pi 5 (`cpu`), an NVIDIA DGX Spark
-  (`spark`) or an NVIDIA Jetson AGX Thor (`thor`). See the device table and prerequisites on the
+  or an NVIDIA Jetson AGX Thor (both `gpu`, one image). See the device table and prerequisites on the
   [Omega Encoder Agent page](omega-encoder-agent.md#what-you-need).
 
 ## 1. Fit the detector
@@ -55,7 +55,7 @@ On your laptop, in this repo's folder:
 
 ```sh
 bash examples/omega-encoder-agent/build.sh --env prod \
-  --source blp_… --key ad-tep-http-minimal --set output_embeddings=true  cpu spark thor
+  --source blp_… --key ad-tep-http-minimal --set output_embeddings=true  cpu gpu
 ```
 
 - `--source` is the blueprint from step 1.
@@ -68,7 +68,7 @@ bash examples/omega-encoder-agent/build.sh --env prod \
 - The key starts with `ad-`, so the edge copy goes into a project called
   "Edge Package - Anomaly Discovery", found or created for you.
 - The built window (48, step 8) is read from the blueprint, so the run scripts use it.
-- Each image builds in about a minute: 0.8 GB for `cpu`, 2.7 GB for `spark` and `thor`. The package
+- Each image builds in about a minute: 0.8 GB for `cpu`, 2.7 GB for `gpu`. The package
   ids (`pkg_…`) go to `packages.prod.ad-tep-http-minimal.env`, the private keys to
   `delivery-prod-ad-tep-http-minimal-<flavor>/`. Back them up. See the README's
   [Keys](../README.md#keys).
@@ -168,7 +168,7 @@ On real TEP data, compare against the scores from the quickstart's batch run of 
 
 Case `a` on the 96-row sample (7 windows):
 
-| | MacBook (`wolfi`) | Raspberry Pi 5 (`wolfi`) | DGX Spark (`wolfi-cuda`) | Jetson Thor (`wolfi-cuda110`) |
+| | MacBook (`wolfi`) | Raspberry Pi 5 (`wolfi`) | DGX Spark (`wolfi-cuda`) | Jetson Thor (`wolfi-cuda110`)¹ |
 |---|---|---|---|---|
 | http, one 96-row request | 7.8–9.2 s | 35.5–37.8 s | 0.39–0.40 s | 0.99 s |
 | per window | ~1.1–1.3 s | ~5 s | ~56 ms | ~140 ms |
@@ -176,6 +176,11 @@ Case `a` on the 96-row sample (7 windows):
 | MQTT, start to 7 messages | 7 messages | 35 s | 8 s | 14 s |
 | websocket | 7 results | 7 results | 7 results | 7 results |
 | image | 0.8 GB | the MacBook's | 2.7 GB | 2.7 GB |
+
+¹ The Thor results were measured with images built as `wolfi-cuda110`, before one `wolfi-cuda` image
+served every NVIDIA board. The `wolfi-cuda` Omega Encoder Agent image was then run on the Thor on
+2026-12-10: every route and window case passed, with embeddings identical to the earlier image's
+(cosine 1.000000).
 
 ## Use another window
 

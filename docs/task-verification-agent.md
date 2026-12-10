@@ -13,8 +13,8 @@ no CPU image, so no MacBook or Raspberry Pi.
 
 | device | build flavor | image size |
 |---|---|---|
-| DGX Spark | `spark` (`wolfi-cuda`) | 39.3 GB |
-| Jetson AGX Thor | `thor` (`wolfi-cuda110`) | 39.3 GB |
+| DGX Spark | `gpu` (`wolfi-cuda`), `install.sh … spark` | 39.3 GB |
+| Jetson AGX Thor | `gpu` (`wolfi-cuda`), the same image, `install.sh … thor` | 39.3 GB |
 
 `install.sh` sets the right Docker GPU flags for each device ([Flavors](../README.md#flavors)).
 
@@ -37,12 +37,12 @@ On your laptop, in the repo folder:
 
 ```sh
 bash examples/omega-encoder-agent/build.sh --env prod --source-key tva --key tva-http \
-  --transport http --set max_new_tokens=5760 spark thor
+  --transport http --set max_new_tokens=5760 gpu
 ```
 
 This registers an edge copy of `tva` in your "Edge Package - Task Verification" project, with
-`max_new_tokens` set to 5760, then builds one image per flavor. Build only the flavor you need:
-`spark` for a DGX Spark, `thor` for a Jetson Thor. Each build takes ~25 min.
+`max_new_tokens` set to 5760, then builds one GPU image (`gpu`) that runs on a DGX Spark and a Jetson
+Thor. The build takes ~25 min.
 
 The package ids go in `packages.prod.tva-http.env`, and each image's private key in
 `delivery-prod-tva-http-<flavor>/`. Back the keys up: nothing else opens the images

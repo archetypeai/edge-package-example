@@ -14,8 +14,8 @@ no CPU image, so no MacBook or Raspberry Pi.
 
 | device | build flavor | image size |
 |---|---|---|
-| DGX Spark | `spark` (`wolfi-cuda`) | 39.3 GB |
-| Jetson AGX Thor | `thor` (`wolfi-cuda110`) | 39.3 GB |
+| DGX Spark | `gpu` (`wolfi-cuda`), `install.sh … spark` | 39.3 GB |
+| Jetson AGX Thor | `gpu` (`wolfi-cuda`), the same image, `install.sh … thor` | 39.3 GB |
 
 `install.sh` sets the right Docker GPU flags for each device ([Flavors](../README.md#flavors)).
 
@@ -38,12 +38,12 @@ On your laptop, in the repo folder:
 
 ```sh
 bash examples/omega-encoder-agent/build.sh --env prod --source-key mga --key mga-http \
-  --transport http --set max_new_tokens=16384 --set min_temporal_similarity_threshold=0.0 spark thor
+  --transport http --set max_new_tokens=16384 --set min_temporal_similarity_threshold=0.0 gpu
 ```
 
 This registers an edge copy of `mga` in your "Edge Package - Manual Generation" project, with those
-values, then builds one image per flavor. Build only the flavor you need: `spark` for a DGX Spark,
-`thor` for a Jetson Thor. Each build takes ~25 min.
+values, then builds one GPU image (`gpu`) that runs on a DGX Spark and a Jetson Thor. The build takes
+~25 min.
 
 **The prompt** is a blueprint value too. The image uses the platform's default prompt unless you
 add `--set prompt="…"` to the build command. A request can also send its own prompt (see
