@@ -16,8 +16,11 @@ This repo has working examples for five agents:
 | **Task Verification Agent** | checks a recorded procedure step by step against an SOP | GPU only: Spark, Thor | [docs/task-verification-agent.md](docs/task-verification-agent.md) |
 | **Manual Generation Agent** | writes a step-by-step manual from a procedure video | GPU only: Spark, Thor | [docs/manual-generation-agent.md](docs/manual-generation-agent.md) |
 
-All five were tested end to end on every device listed, with results matching the platform's own
-(for example, the same embeddings to cosine 1.000000, and the same verdicts).
+The Omega Encoder Agent and Anomaly Discovery Agent were tested end to end on every device listed,
+with results matching the platform's own (the same embeddings to cosine 1.000000, the same anomaly
+scores). The three Newton-Fusion agents (Fusion, TVA, MGA) run on a Jetson Thor once its memory is
+free; on a DGX Spark, images built today fail at start-up, a known platform issue being fixed. See
+[Devices tested](#devices-tested).
 
 ## How it works
 
@@ -105,6 +108,7 @@ bash examples/omega-encoder-agent/build.sh --env prod \
 | `--key NAME` | the edge copy's name; it also names the package files and key folders |
 | `--transport T` | `http-minimal` (default): one image that runs as HTTP, file, WebSocket or MQTT, for the sensor agents. `http`: for Fusion, TVA and MGA |
 | `--set NAME=VALUE` | change a blueprint value in the copy; it becomes the image's default (see [Settings](#settings)) |
+| `--key-file FILE` | use your own age key file instead of a new key per build (see [Keys](#keys)) |
 | `--agent NAME` / `--project prj_…` | which "Edge Package - &lt;agent&gt;" project to use (guessed from `--key`), or a project of your choice |
 | `cpu`, `spark`, `thor` | the images to build, one per device type (see [Flavors](#flavors)) |
 
@@ -126,17 +130,55 @@ Every image is encrypted to an [age](https://age-encryption.org) key pair:
 | **public key** | `age1…` | sent to the platform; the build encrypts the model files and blueprint to it. Safe to share. |
 | **private key** | `AGE-SECRET-KEY-1…` | never leaves your side. The container gets it at run time as `AGENT_ASSET_KEY`. |
 
-**Back up `asset-key.txt`.** Lose it and the image can't be opened: there is no recovery.
-`build_edge_image.py` makes a new key pair for each build and refuses to overwrite an existing key.
+**Lose the private key and the image can't be opened: there is no recovery.** Back it up (a
+password manager or secret store), and never commit it: this repo's `.gitignore` already leaves
+out the `delivery*/` folders that hold it.
 
-To reuse one key across builds (per customer site or device group), make it once and pass its
-public half:
+### A new key for each build (the default)
+
+`build.sh` makes a new key pair for every image and writes it to
+`delivery-prod-<key>-<flavor>/asset-key.txt` (mode 600), where `install.sh` picks it up. Nothing
+to do but back that file up. The script refuses to overwrite an existing key.
+
+### Your own key pair
+
+To use one key for several images (per site or device group), or to keep the private key in your
+own secret store, make the pair yourself with `age-keygen`, from the `age` package:
 
 ```sh
-age-keygen -o fleet-key.txt && chmod 600 fleet-key.txt
-python3 build_edge_image.py --blueprint blp_… --arch arm64 \
-  --recipient "$(age-keygen -y fleet-key.txt)" --out ./delivery-…
+brew install age                 # macOS; on Debian / Ubuntu / Raspberry Pi OS: sudo apt install age
+age-keygen -o my-edge-key.txt    # prints: Public key: age1…
+chmod 600 my-edge-key.txt
 ```
+
+The file holds both halves:
+
+```
+# created: 2026-12-09T13:39:58-08:00
+# public key: age1…
+AGE-SECRET-KEY-1…
+```
+
+Print the public key again at any time with `age-keygen -y my-edge-key.txt`.
+
+Build with it by passing the file to `build.sh`. Only the public half goes to the platform; the
+file is copied into the delivery folder as `asset-key.txt`, so `install.sh` works as usual:
+
+```sh
+bash examples/omega-encoder-agent/build.sh --env prod \
+  --source-key omega-embeddings --key omega-encoder-agent-http-minimal \
+  --key-file my-edge-key.txt  cpu
+```
+
+Or, with `build_edge_image.py` directly, pass only the public key; it never needs the private one:
+
+```sh
+python3 build_edge_image.py --blueprint blp_… --arch arm64 \
+  --recipient "$(age-keygen -y my-edge-key.txt)" --out ./delivery-…
+```
+
+At run time the container needs the private key line:
+`-e AGENT_ASSET_KEY="$(grep AGE-SECRET-KEY my-edge-key.txt)"`.
 
 **What is encrypted:** the model weights, any fitted parts (such as a detector) and the blueprint.
 `config.yaml` and the runtime are not. Only the agent runtime can decrypt the image; the `age`
@@ -168,8 +210,9 @@ some exist for one architecture only:
 | — | `amd64` / `wolfi` | x86-64 Linux (CPU) | none |
 | — | `amd64` / `wolfi-cuda`, `wolfi-cuda90`, `wolfi-cuda120` | x86-64 Linux with an NVIDIA GPU (see the table above) | `--gpus all` |
 
-The `amd64` images are built with `build_edge_image.py --arch amd64 --flavor …` directly and
-have not been tested on a device yet.
+The `amd64` images are built with `build_edge_image.py --arch amd64 --flavor …` directly. The
+CPU one (`wolfi`) was checked under emulation on an Apple Silicon Mac (the Omega Encoder Agent over
+HTTP, with sessions); none has been tested on an x86 device or GPU yet.
 
 - **A ❌ pair** is refused with a 400 when the package is created, before any build starts.
 - **Fusion, TVA and MGA need a `wolfi-cuda*` flavor**: Newton-Fusion is only in the CUDA runtimes.
@@ -207,12 +250,21 @@ other devices with the same architecture, GPU generation and Docker setup should
 | Python (clients) | 3.14 | 3.13 (`python3-venv` installed) | 3.12 | 3.12 |
 | **Omega Encoder Agent** | ✅ every route, every window option | ✅ every route, every window option | ✅ every route, every window option | ✅ every route, every window option |
 | **Anomaly Discovery Agent** | ✅ every route | ✅ every route | ✅ every route | ✅ every route |
-| **Fusion model** | — no CPU image | — no CPU image | ✅ text, image, video | ✅ text, image, video |
-| **Task Verification Agent** | — no CPU image | — no CPU image | ✅ O-ring clip, 3 of 3 verdicts | ✅ O-ring clip, 3 of 3 verdicts |
-| **Manual Generation Agent** | — no CPU image | — no CPU image | ✅ manual of the tire-change video | ✅ manual of the tire-change video |
+| **Fusion model** | — no CPU image | — no CPU image | ⚠️ current builds don't start (known issue) | ✅ text, image, video (`gpu_memory_utilization=0.7`, `transcribe_audio=false`) |
+| **Task Verification Agent** | — no CPU image | — no CPU image | ⚠️ current builds don't start (known issue) | ✅ O-ring clip, 3 of 3 verdicts |
+| **Manual Generation Agent** | — no CPU image | — no CPU image | ⚠️ current builds don't start (known issue) | ✅ manual of the tire-change video |
 
 Fusion, TVA and MGA run on the GPU devices only: Newton-Fusion is compiled into the CUDA runtimes
 alone, and its ~37 GB of weights would not fit a Mac's Docker VM or a Pi's 8 GB anyway.
+
+**Known issues with today's Fusion, TVA and MGA images** (being fixed on the platform):
+
+- On a **DGX Spark** they fail at start-up (`engine startup capture failed: … past the … reserved
+  for them`), whatever memory is free. Images built before the fix can't be repaired with a setting.
+- On a **Jetson Thor** they run, but the model engine reserves most of the device's memory when it
+  loads: stop other GPU workloads and flush the page cache first (see each agent's guide).
+- The Fusion model needs `--set gpu_memory_utilization=0.7 --set transcribe_audio=false` at build
+  time ([Fusion guide](docs/fusion-model.md#1-build)).
 
 ## Install
 
@@ -265,7 +317,7 @@ loads once and then answers request after request.
 ## Settings
 
 A blueprint's values (the window, an anomaly detector's `threshold` or `output_embeddings`, a
-model's `max_new_tokens`) can be set in three places:
+model's `max_new_tokens`) can be set in up to three places:
 
 | where | how | scope |
 |---|---|---|
@@ -274,13 +326,13 @@ model's `max_new_tokens`) can be set in three places:
 | **per session** | `POST …/sessions` with `{"values": {…}}` on a running container | that session only, for values the node allows (`GET …/sessions/schema` lists them) |
 
 For example, the Omega Encoder Agent's window (`window_size`, `step_size`) can be changed per
-container or per session, so one image serves windows of 256, 512 and 1,024. An Anomaly
-Discovery Agent's `output_embeddings` can be changed at build time or per container.
+container or per session, so one image serves windows of 256, 512 and 1,024.
 
-**A fitted model's window can't be changed.** The Anomaly Discovery Agent's detector was fitted at
-one window, and the runtime refuses any `window_size` or `step_size` value for it, even the same
-one. For another window, fit a new detector and build a new image
-([how](docs/anomaly-discovery-agent.md#use-another-window)).
+**A fitted model's settings are fixed at build time.** The Anomaly Discovery Agent's detector keeps
+the values it was fitted with: the runtime refuses `window_size`, `step_size`, `threshold` or
+`output_embeddings` in a container's `values:` or a session, and the agent doesn't start. Set
+`output_embeddings` or `threshold` with `build.sh --set` instead, in a new image; no refit needed.
+Another window needs a new fit ([how](docs/anomaly-discovery-agent.md#settings)).
 
 ## Clean up
 

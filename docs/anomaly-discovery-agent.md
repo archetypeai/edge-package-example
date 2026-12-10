@@ -31,7 +31,7 @@ connection to the platform.
 
 Fit it with the [TEP quickstart](https://github.com/archetypeai/anomaly-discovery-agent-example-tep-quickstart),
 with its `.env` set to your production key. It fits the detector at a window of 48 rows, step 8,
-and registers a blueprint (`blp_…`) that runs it with embeddings on. About 25 minutes:
+promotes the best fit to a blueprint (`blp_…`), and sets its alarm threshold. About 20 minutes:
 
 ```sh
 git clone https://github.com/archetypeai/anomaly-discovery-agent-example-tep-quickstart
@@ -41,14 +41,13 @@ python3 prep/preflight_roles.py                       # check the role files in 
 python3 fit/optimize.py                               # fit and score the settings
 python3 fit/calibrate.py                              # promote the best, score normal data
 python3 fit/operating_point.py --false-alarms-per-week 1 --windows-in-a-row 3   # set the threshold
-python3 fit/test.py                                   # test it once on held-out data
-python3 fit/app_blueprint.py                          # the same configuration, embeddings on
-python3 -c "import json; print(json.load(open('fit/out/app_blueprint_state.json'))['blueprint']['id'])"
+python3 fit/test.py                                   # optional: test it once on held-out data
+python3 -c "import json; print(json.load(open('fit/out/operating_point_state.json'))['blueprint']['id'])"
 ```
 
 The last line prints the blueprint id: the `--source` below. For reference, the optimization gives
-validation macro-F1 0.8547 (`n_neighbors` 5). The quickstart's README explains each stage and the
-threshold choice.
+validation macro-F1 0.85 (`n_neighbors` 5). The quickstart's README explains each stage and the
+threshold choice. Its `fit/app_blueprint.py` (embeddings on) isn't needed here: step 2 sets that.
 
 ## 2. Build the image
 
@@ -56,19 +55,36 @@ On your laptop, in this repo's folder:
 
 ```sh
 bash examples/omega-encoder-agent/build.sh --env prod \
-  --source blp_… --key ad-tep-http-minimal  cpu spark thor
+  --source blp_… --key ad-tep-http-minimal --set output_embeddings=true  cpu spark thor
 ```
 
-- `--source` is your app blueprint from step 1.
+- `--source` is the blueprint from step 1.
+- `--set output_embeddings=true` adds the Omega embeddings (66 fields on the TEP data) to each
+  window's score and label. Leave it out for scores and labels only.
+- `--set threshold=…` changes the alarm threshold without fitting again: the scores stay the same,
+  only the labels move.
+- These are baked into the image. A fitted detector can't change them at run time (see
+  [Settings](#settings)), so build one image per choice, each with its own `--key`.
 - The key starts with `ad-`, so the edge copy goes into a project called
   "Edge Package - Anomaly Discovery", found or created for you.
 - The built window (48, step 8) is read from the blueprint, so the run scripts use it.
-- Embeddings come out with each score when the blueprint has `output_embeddings: true`. To bake that
-  in, add `--set output_embeddings=true`.
 - Each image builds in about a minute: 0.8 GB for `cpu`, 2.7 GB for `spark` and `thor`. The package
   ids (`pkg_…`) go to `packages.prod.ad-tep-http-minimal.env`, the private keys to
   `delivery-prod-ad-tep-http-minimal-<flavor>/`. Back them up. See the README's
   [Keys](../README.md#keys).
+
+## Settings
+
+The detector was fitted with its window, threshold and output settings, and the runtime keeps them
+together: it refuses any of these in a container's `values:` or a session, even the same value, and
+the agent doesn't start (`blueprint resolve error: … the model fitted in detection_head depends on
+it`). So:
+
+| setting | change it with | refit? |
+|---|---|---|
+| `output_embeddings` | `build.sh --set output_embeddings=true` (or `false`), a new image | no |
+| `threshold` | `build.sh --set threshold=1.3`, a new image | no |
+| `window_size`, `step_size` | fit a new detector ([Use another window](#use-another-window)) | yes |
 
 ## 3. Install it on your device
 
@@ -120,8 +136,8 @@ window, fit a new detector at it (see [Use another window](#use-another-window))
 | websocket | streams the rows at 100 a second, a result per window | 7 results |
 | MQTT | publishes the rows to a local broker, a message per window back | 7 messages |
 
-The scripts wait for results up to `WAIT_MAX` (300 s), so a slow device only takes longer. To turn
-the embeddings off for a run: `EXTRA_VALUES="output_embeddings: false" bash examples/omega-encoder-agent/http.sh`.
+The scripts wait for results up to `WAIT_MAX` (300 s, 900 s on a GPU device), so a slow device only
+takes longer. Embeddings on or off is chosen at build time (step 2), not per run.
 
 To run the agent yourself, without the scripts, see
 [Run it by hand](omega-encoder-agent.md#run-it-by-hand). Keep the window at 48 / 8.
@@ -176,15 +192,14 @@ value on a fitted detector stops the agent at start with
    python3 fit/optimize.py --new --window 96 --step 16
    python3 fit/calibrate.py
    python3 fit/operating_point.py --false-alarms-per-week 1 --windows-in-a-row 3
-   python3 fit/test.py
-   python3 fit/app_blueprint.py      # then read the new id as in step 1
+   python3 fit/test.py               # optional; then read the new id as in step 1
    ```
 
 2. Build it under a new key, so it doesn't replace the 48 / 8 image:
 
    ```sh
    bash examples/omega-encoder-agent/build.sh --env prod \
-     --source blp_… --key ad-tep-w96-s16 cpu
+     --source blp_… --key ad-tep-w96-s16 --set output_embeddings=true cpu
    ```
 
 3. Install and run it as above, with `--key ad-tep-w96-s16`. The scripts read the built window from

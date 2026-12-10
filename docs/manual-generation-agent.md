@@ -5,6 +5,10 @@ its instruction text and a time range in the video. The image is built from the 
 canonical `mga` blueprint with `max_new_tokens` 16384 and `min_temporal_similarity_threshold` 0.0,
 and is served over HTTP.
 
+> **Status (current builds):** runs on a Jetson Thor once its memory is free (see below). On a DGX
+> Spark, images built today fail at start-up with `engine startup capture failed`, a known platform
+> issue being fixed; nothing in the build or the container avoids it yet.
+
 **GPU only.** MGA runs Newton-Fusion 1.0 and Whisper, which are in the CUDA flavors only. There is
 no CPU image, so no MacBook or Raspberry Pi.
 
@@ -21,6 +25,12 @@ no CPU image, so no MacBook or Raspberry Pi.
   `ATAI_API_ENDPOINT=https://platform.u1.archetypeai.app/api`.
 - The device needs ~80 GB free while it loads the image (the archive plus the image).
 - Run one of these 37 GB models at a time per device (Fusion model, TVA or MGA).
+- **Free the device's memory before you start the model.** The model's engine reserves 90% of the
+  device's memory when it loads (about 119 GB on a Jetson Thor or DGX Spark) and refuses to start
+  if that much isn't free: stop other GPU workloads (other models, other demos), then flush the
+  page cache with `sudo sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches'` and check `free -g`. If
+  it isn't free, the container log says `the KV budget could not be resolved: gpu memory
+  utilization 0.9 … lower the utilization or free the device`.
 
 ## 1. Build
 

@@ -163,7 +163,7 @@ Settings you can pass to any script:
 |---|---|---|
 | `WINDOWS` | `"256 512"` | the two other windows that cases `b`, `c` and `d` try |
 | `WAIT_MAX` | 300 | seconds to wait for results; raise it on a slow device |
-| `EXTRA_VALUES` | none | extra blueprint values for every container, e.g. `EXTRA_VALUES="output_embeddings: false"` |
+| `EXTRA_VALUES` | none | extra blueprint values added to every container's `values:` (not for a fitted detector such as the Anomaly Discovery Agent's, which refuses run-time values) |
 
 ## Change the window
 

@@ -20,6 +20,8 @@
 #                     clip and frame; data-mga: MGA's procedure video and the platform's manual;
 #                     data-tva: TVA's clip, its SOP and the platform's verdict)
 #   --port-base N     the device's ports: admin N, websocket N+1, http N+2 (default 9091)
+#   --flavor cpu      install the CPU image instead of the device's GPU one (any arm64 device runs
+#                     it); pair it with --as, e.g. --as <you>-cpu, to keep both side by side
 #   --as NAME         your name on a shared device (default: your login); folder ~/edge-<key>-<you>,
 #                     containers edge-<you>-…, so people sharing a device don't collide
 #   --background      run detached (nohup, and caffeinate on a Mac so it doesn't sleep), logging to
@@ -40,13 +42,14 @@ for a in "$@"; do
   fi
 done
 . "$(dirname "$0")/laptop.sh" "$@"
-PORT_BASE=9091; ME=${EDGE_USER:-$(whoami)}; KEY=""; DATA_IN=""; POS=(); DEVICE_DL=0
+PORT_BASE=9091; ME=${EDGE_USER:-$(whoami)}; KEY=""; DATA_IN=""; POS=(); DEVICE_DL=0; FLAV_IN=""
 while [ $# -gt 0 ]; do
   case $1 in
     --device-download) DEVICE_DL=1; shift ;;
     --port-base) PORT_BASE=${2:?--port-base needs a value}; shift 2 ;;
     --as) ME=${2:?--as needs a value}; shift 2 ;;
     --key) KEY=${2:?--key needs a value}; shift 2 ;;
+    --flavor) FLAV_IN=${2:?--flavor needs cpu, spark or thor}; shift 2 ;;
     --data) DATA_IN=${2:?--data needs a value}; shift 2 ;;
     *) POS+=("$1"); shift ;;
   esac
@@ -59,6 +62,13 @@ case $DEV in
   spark) FLAV=spark; GPU="--gpus all" ;;
   thor) FLAV=thor; GPU="--runtime nvidia -e NVIDIA_VISIBLE_DEVICES=all" ;;   # JetPack refuses --gpus
   *) echo "say the device: mac | pi | spark | thor"; exit 1 ;;
+esac
+# --flavor cpu: the CPU image on any arm64 device, a Spark or Thor included (no GPU flags)
+case $FLAV_IN in
+  "") ;;
+  cpu) FLAV=cpu; GPU="" ;;
+  spark|thor) [ "$FLAV_IN" = "$FLAV" ] || { echo "a $FLAV_IN image runs only on a $FLAV_IN"; exit 1; } ;;
+  *) echo "--flavor cpu | spark | thor"; exit 1 ;;
 esac
 [ "$H" != local ] || [ "$DEV" = mac ] || { echo "give the device's SSH address: install.sh --env $ENV_NAME $DEV user@host"; exit 1; }
 PACKAGES=packages.$ENV_NAME.$KEY.env
@@ -124,7 +134,7 @@ else
         ssh "$H" "cd ~/$DIR/delivery && curl -f -C - --max-time 1080 --speed-time 120 --speed-limit 100000 -o $TAR.part -K - 2>&1 | stdbuf -oL tr '\r' '\n' | awk 'NR % 20 == 0 { print; fflush() }'"
       [ $try = 60 ] && { echo "the device's download did not finish; run the same command again to resume"; exit 1; }
     done
-    rsync -P "$OUT/asset-key.txt" "$H:$DIR/delivery/"
+    scp -q "$OUT/asset-key.txt" "$H:$DIR/delivery/asset-key.txt"   # always replace: a reused folder may hold an older key
   else
     python3 build_edge_image.py --package-id "$PKG" --out "$OUT" --skip-verify    # download and check the sha256
     # A 39 GB copy can stall on a slow link: give up on a stall after 2 min, then resume where it
@@ -132,10 +142,13 @@ else
     # ships openrsync, which has --append but not --append-verify. Keeps trying for at least
     # 30 min, so a dropped connection can come back.
     for try in $(seq 1 30); do
-      rsync -P --append --timeout=120 "$OUT"/*.tar "$OUT/asset-key.txt" "$H:$DIR/delivery/" && break
+      rsync -P --append --timeout=120 "$OUT"/*.tar "$H:$DIR/delivery/" && break
       [ $try = 30 ] && { echo "copying to $H failed 30 times; run the same command again to resume"; exit 1; }
       echo "copy interrupted at $(date +%H:%M); resuming in 60 s (try $((try + 1)) of 30)"; sleep 60
     done
+    # the key on its own, never with --append: it is always the same size, so --append would keep
+    # an older key left in a reused folder, and the image would not open
+    scp -q "$OUT/asset-key.txt" "$H:$DIR/delivery/asset-key.txt"
     TAR=$(basename "$OUT"/*-$PKG.tar); SUM=$(shasum -a 256 "$OUT/$TAR" | cut -d' ' -f1)
   fi
   if [ -d "$DATA" ]; then rsync -rP "$DATA"/ "$H:$DIR/data/"; else rsync -P "$DATA" "$H:$DIR/data/input.csv"; fi

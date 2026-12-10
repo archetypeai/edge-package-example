@@ -1,8 +1,11 @@
 # Fusion model on the edge
 
-Newton-Fusion 1.0 chat over text, video, image and audio (Whisper transcribes the audio), on your
-own GPU. The image serves an OpenAI-compatible chat endpoint over HTTP. It is built from the
+Newton-Fusion 1.0 chat over text, images and video, on your own GPU. The image serves an OpenAI-compatible chat endpoint over HTTP. It is built from the
 platform's canonical `newton-fusion-1-0` blueprint.
+
+> **Status (current builds):** runs on a Jetson Thor once its memory is free (see below). On a DGX
+> Spark, images built today fail at start-up with `engine startup capture failed`, a known platform
+> issue being fixed; nothing in the build or the container avoids it yet.
 
 **GPU only.** Newton-Fusion runs in the CUDA flavors only. There is no CPU image, so no MacBook or
 Raspberry Pi.
@@ -20,6 +23,12 @@ Raspberry Pi.
   `ATAI_API_ENDPOINT=https://platform.u1.archetypeai.app/api`.
 - The device needs ~80 GB free while it loads the image (the archive plus the image).
 - Run one of these 37 GB models at a time per device (Fusion model, TVA or MGA).
+- **Free the device's memory before you start the model.** The model's engine reserves 90% of the
+  device's memory when it loads (about 119 GB on a Jetson Thor or DGX Spark) and refuses to start
+  if that much isn't free: stop other GPU workloads (other models, other demos), then flush the
+  page cache with `sudo sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches'` and check `free -g`. If
+  it isn't free, the container log says `the KV budget could not be resolved: gpu memory
+  utilization 0.9 … lower the utilization or free the device`.
 
 ## 1. Build
 
@@ -27,8 +36,20 @@ On your laptop, in the repo folder:
 
 ```sh
 bash examples/omega-encoder-agent/build.sh --env prod --source-key newton-fusion-1-0 \
-  --key newton-fusion-1-0-http --transport http spark thor
+  --key newton-fusion-1-0-http --transport http \
+  --set gpu_memory_utilization=0.7 --set transcribe_audio=false  thor
 ```
+
+Both settings are needed for an edge image today:
+
+- `gpu_memory_utilization=0.7`: the share of the device's memory the model engine reserves when it
+  loads. The blueprint's default (0.92) asks for more than a Spark or Thor ever has free, so an image
+  built without it never starts. 0.7 (about 92 GB on a Thor) is tested; lower values such as 0.45
+  leave the engine no room and fail.
+- `transcribe_audio=false`: the platform's `newton-fusion-1-0` transcribes audio through a service
+  that exists only on the platform, so on a device the agent stops at start with `transcribe_audio
+  needs agent_service_url`. With it off, the image answers text, images and video; audio input is not
+  available on the edge for now.
 
 This registers an edge copy of `newton-fusion-1-0` in your "Edge Package - Newton Fusion" project,
 then builds one image per flavor. Build only the flavor you need: `spark` for a DGX Spark, `thor`

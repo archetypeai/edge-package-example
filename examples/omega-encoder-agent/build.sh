@@ -21,12 +21,15 @@
 #   --project prj_…       or put the copy in a project of your choice instead
 #   --transport T         http-minimal (default: one image for file, http, websocket and MQTT, for
 #                         the sensor agents) or http (the video and chat agents: Fusion, TVA, MGA)
+#   --key-file FILE       your own age key file (from age-keygen) instead of a new key per build:
+#                         only its public half goes to the platform; the file is copied into the
+#                         delivery folder as asset-key.txt, where install.sh looks for it
 #   --set NAME=VALUE      a blueprint value baked in as the image's default, repeatable; e.g.
 #                         --set output_embeddings=true (an Anomaly Discovery Agent's embeddings).
 #                         Values can still be overridden per container at run time (values:)
 #   cpu | spark | thor    wolfi (MacBook, Raspberry Pi 5) | wolfi-cuda (DGX Spark) | wolfi-cuda110 (Jetson Thor)
 . "$(dirname "$0")/laptop.sh" "$@"
-PROJECT=""; AGENT=""; SOURCE=""; SOURCE_KEY=""; KEY=""; TRANSPORT=http-minimal; FLAVORS=(); SETS=(); FAILED=()
+PROJECT=""; AGENT=""; SOURCE=""; SOURCE_KEY=""; KEY=""; TRANSPORT=http-minimal; FLAVORS=(); SETS=(); FAILED=(); KEY_FILE=""
 while [ $# -gt 0 ]; do
   case $1 in
     --project) PROJECT=${2:?--project needs a value}; shift 2 ;;
@@ -35,12 +38,19 @@ while [ $# -gt 0 ]; do
     --source-key) SOURCE_KEY=${2:?--source-key needs a value}; shift 2 ;;
     --key) KEY=${2:?--key needs a value}; shift 2 ;;
     --transport) TRANSPORT=${2:?--transport needs a value}; shift 2 ;;
+    --key-file) KEY_FILE=${2:?--key-file needs a file}; shift 2 ;;
     --set) SETS+=(--set "${2:?--set needs NAME=VALUE}"); shift 2 ;;
     *) FLAVORS+=("$1"); shift ;;
   esac
 done
 [ -n "$KEY" ] || { echo "say the edge copy's name: --key <name>"; exit 1; }
 [ ${#FLAVORS[@]} -gt 0 ] || { echo "name the flavors to build: cpu spark thor"; exit 1; }
+RECIP=()
+if [ -n "$KEY_FILE" ]; then
+  grep -q '^AGE-SECRET-KEY-' "$KEY_FILE" 2>/dev/null || { echo "$KEY_FILE is not an age key file (make one with: age-keygen -o $KEY_FILE)"; exit 1; }
+  RECIP=(--recipient "$(age-keygen -y "$KEY_FILE")") || exit 1
+  echo "key: ${RECIP[1]} (from $KEY_FILE)"
+fi
 PACKAGES=packages.$ENV_NAME.$KEY.env
 touch "$PACKAGES"; . "./$PACKAGES"
 
@@ -82,7 +92,7 @@ for F in "${FLAVORS[@]}"; do
   if grep -q "^PKG_$F=" "$PACKAGES"; then echo "$F: already built ($(grep "^PKG_$F=" "$PACKAGES")), skipping"; continue; fi
   echo; echo "== $F ($FL)"
   set +e
-  LOG=$(python3 -u build_edge_image.py --blueprint "$BLUEPRINT" --arch arm64 --flavor "$FL" \
+  LOG=$(python3 -u build_edge_image.py --blueprint "$BLUEPRINT" --arch arm64 --flavor "$FL" ${RECIP[@]+"${RECIP[@]}"} \
         --name "$KEY-$F" --out "./$OUT" --no-download --poll-seconds 15 --timeout-minutes "${BUILD_TIMEOUT_MINUTES:-90}" 2>&1 | tee /dev/stderr)
   set -e
   PKG=$(echo "$LOG" | grep -oE 'ready: pkg_[a-z0-9]+' | cut -d' ' -f2)
@@ -92,6 +102,7 @@ for F in "${FLAVORS[@]}"; do
     grep -q '^created pkg_' <<< "$LOG" || rm -rf "./$OUT"
     echo "$F: no package (see above)"; FAILED+=("$F"); continue
   fi
+  [ -n "$KEY_FILE" ] && install -m 600 "$KEY_FILE" "./$OUT/asset-key.txt"   # where install.sh looks
   printf 'PKG_%s=%s\nOUT_%s=%s\n' "$F" "$PKG" "$F" "$OUT" >> "$PACKAGES"
 done
 echo; echo "$PACKAGES:"; cat "$PACKAGES"

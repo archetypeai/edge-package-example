@@ -534,6 +534,13 @@ def sessions_config(transport: Transport, config_dir: Path, out: Path) -> Path |
     text = own.read_text()
     if "sessions:" not in text:
         text = text.rstrip("\n") + "\nsessions: {enabled: true}\n"
+    if "connectors:" not in text:
+        # an http-minimal image names no protocols: turn on both routes the clients use
+        text += (
+            "connectors:\n"
+            "  source: {protocols: [atai-direct-query, atai-records]}\n"
+            "  sink: {protocols: [atai-direct-query, atai-records]}\n"
+        )
     dest = out / "config.yaml"
     dest.write_text(text)
     return dest

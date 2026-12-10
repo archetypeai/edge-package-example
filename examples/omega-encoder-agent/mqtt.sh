@@ -34,8 +34,8 @@ connectors:
   source: {$MQ, client_id: $NAME-in, topic: edge/rows, max_incoming_packet_size: 65536}
   sink: {$MQ, client_id: $NAME-out, topic: edge/results/$1, max_outgoing_packet_size: 4194304}
 Y
-  run_agent $NAME-mqtt mqtt-$1.yaml --network $NET
-  sleep 5
+  run_agent $NAME-mqtt mqtt-$1.yaml --network $NET -p $ADMIN_PORT:9091
+  wait_ready || exit 1   # rows published before the agent subscribes are lost
   expect "$4" "$(publish_and_count "${4%% *}" | tr '\n' ' ')"
 }
 want a && { case_ "a  built window ($BUILT_WINDOW)"; single built $BUILT_WINDOW $BUILT_STEP "$(nwin $BUILT_WINDOW $BUILT_STEP) message(s)"; }

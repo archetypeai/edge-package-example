@@ -4,10 +4,12 @@
 #   bash examples/omega-encoder-agent/<route>.sh all      a b c d: also other windows and sessions
 #   bash examples/omega-encoder-agent/<route>.sh b c      some cases
 set -u
-[ -f env.sh ] || { echo "run from the folder with env.sh (cd ~/omega-encoder-<you>)"; exit 1; }
+[ -f env.sh ] || { echo "run from the folder with env.sh (cd ~/edge-<key>-<you>)"; exit 1; }
 . ./env.sh
 NAME=${NAME:-omega}; ADMIN_PORT=${ADMIN_PORT:-9091}; WS_PORT=${WS_PORT:-9092}; HTTP_PORT=${HTTP_PORT:-9093}
-WAIT_MAX=${WAIT_MAX:-300}                 # how long to wait for results before giving up
+# how long to wait for results before giving up: longer on a GPU, where a new container compiles
+# its GPU kernels on the first window (minutes on a Jetson Thor)
+WAIT_MAX=${WAIT_MAX:-$([ -n "${GPU:-}" ] && echo 900 || echo 300)}
 CASES=${*:-a}; [ "$CASES" = all ] && CASES="a b c d"
 # Extra blueprint values for every container, e.g. EXTRA_VALUES="output_embeddings: false" (per
 # container only: a session can change the window, not every value).
