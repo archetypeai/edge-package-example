@@ -6,9 +6,9 @@ canonical `mga` blueprint with `max_new_tokens` 16384 and `min_temporal_similari
 and is served over HTTP.
 
 > **Status (current builds):** runs on a Jetson Thor once its memory is free (see below). On a DGX
-> Spark, images built today fail at start-up with `engine startup capture failed`, a known platform
-> issue being fixed. A lower `gpu_memory_utilization` avoids it for the Fusion model, but today's
-> TVA and MGA builds can't set it yet.
+> Spark, images built today fail at start-up, at any `gpu_memory_utilization` from 0.6 to 0.75
+> (see [Measured](#measured)): a known platform issue being fixed. An image built on 2026-12-01,
+> with an earlier platform release, runs on the same Spark, so the device itself is fine.
 
 **GPU only.** MGA runs Newton-Fusion 1.0 and Whisper, which are in the CUDA flavors only. There is
 no CPU image, so no MacBook or Raspberry Pi.
@@ -200,8 +200,18 @@ GPU image, `wolfi-cuda` (2026-12-10).
   | requests served at once | 128 | 128 |
 
   Both write the same manual as the production images, word for word.
-- **DGX Spark:** images built today fail at start-up (see the status note at the top). The
-  Fusion model, which can set `gpu_memory_utilization`, runs on a Spark at 0.75.
+- **DGX Spark:** images built today don't start at any value (2026-12-10, on a Spark whose memory
+  was freed first, a build that exposes the value, started with `UTIL`). TVA was tested at every value fails the same way.
+
+  | `gpu_memory_utilization` | result |
+  |---|---|
+  | 0.75, 0.7, 0.69 | `engine startup capture failed: … past the … reserved for them` |
+  | 0.68, 0.67 | `the memory profile is inconsistent` (other programs on the device moved memory) |
+  | 0.66 | not enough memory for one full-length request |
+  | 0.65, 0.6 | `… leave no KV pool`: below the floor |
+
+  MGA at 0.75 fails with the same capture error. A TVA image built on 2026-12-01 loads on the same
+  Spark and passes. The Fusion model, on its own, runs on a Spark at 0.75.
 
 When you are done, see [Clean up](../README.md#clean-up). For other problems, see
 [Troubleshooting](../README.md#troubleshooting).

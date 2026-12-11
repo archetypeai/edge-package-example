@@ -279,8 +279,10 @@ alone, and its ~37 GB of weights would not fit a Mac's Docker VM or a Pi's 8 GB 
 **Known issues with today's Fusion, TVA and MGA images** (being fixed on the platform):
 
 - On a **DGX Spark**, TVA and MGA fail at start-up (`engine startup capture failed: … past the …
-  reserved for them`). Their memory share can't be set in today's builds yet. The Fusion model runs
-  on a Spark when started with `gpu_memory_utilization` 0.75 ([Fusion guide](docs/fusion-model.md#4-run)).
+  reserved for them`), at any `gpu_memory_utilization` from 0.6 to 0.75 (see the
+  [TVA guide](docs/task-verification-agent.md#measured)). Images built on 2026-12-01 ran there, so
+  it's the newer engine, not the device. The Fusion model runs on a Spark when started with
+  `gpu_memory_utilization` 0.75 ([Fusion guide](docs/fusion-model.md#4-run)).
 - On a **Jetson Thor** they run, but the model engine reserves most of the device's memory when it
   loads: stop other GPU workloads and flush the page cache first (see each agent's guide).
 - The Fusion model needs `--set gpu_memory_utilization=0.7 --set transcribe_audio=false` at build
