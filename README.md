@@ -2,25 +2,25 @@
 
 Run an Archetype AI agent **on your own device** instead of on the platform. You build the agent
 as an **encrypted Docker image** (an *edge package*) on the Archetype AI platform, download it,
-and run it with `docker run` on a Mac, a Raspberry Pi 5, an NVIDIA DGX Spark or an NVIDIA Jetson
-AGX Thor. Once the image is on the device, the agent, its data and its results stay there: the
+and run it with `docker run` on a Mac, a Raspberry Pi 5, an NVIDIA DGX Spark, an NVIDIA Jetson
+AGX Thor or an x86-64 Linux machine. Once the image is on the device, the agent, its data and its results stay there: the
 device needs no API key and no connection to the platform.
 
 This repo has working examples for five agents:
 
 | agent | what it does | runs on | guide |
 |---|---|---|---|
-| **Omega Encoder Agent** | Newton Omega 1.5 embeddings for each sensor window and channel | CPU or GPU: Mac, Pi 5, Spark, Thor | [docs/omega-encoder-agent.md](docs/omega-encoder-agent.md) |
-| **Anomaly Discovery Agent** | an anomaly score and label for each sensor window, from a detector you fit on your data | CPU or GPU: Mac, Pi 5, Spark, Thor | [docs/anomaly-discovery-agent.md](docs/anomaly-discovery-agent.md) |
+| **Omega Encoder Agent** | Newton Omega 1.5 embeddings for each sensor window and channel | CPU or GPU: Mac, Pi 5, Spark, Thor, x86-64 (CPU) | [docs/omega-encoder-agent.md](docs/omega-encoder-agent.md) |
+| **Anomaly Discovery Agent** | an anomaly score and label for each sensor window, from a detector you fit on your data | CPU or GPU: Mac, Pi 5, Spark, Thor, x86-64 (CPU) | [docs/anomaly-discovery-agent.md](docs/anomaly-discovery-agent.md) |
 | **Fusion model** | Newton-Fusion 1.0 chat over text, images and video | GPU only: Spark, Thor | [docs/fusion-model.md](docs/fusion-model.md) |
-| **Task Verification Agent** | checks a recorded procedure step by step against an SOP | GPU only: Spark, Thor | [docs/task-verification-agent.md](docs/task-verification-agent.md) |
-| **Manual Generation Agent** | writes a step-by-step manual from a procedure video | GPU only: Spark, Thor | [docs/manual-generation-agent.md](docs/manual-generation-agent.md) |
+| **Task Verification Agent** | checks a recorded procedure step by step against an SOP | GPU only: Thor (Spark: known issue) | [docs/task-verification-agent.md](docs/task-verification-agent.md) |
+| **Manual Generation Agent** | writes a step-by-step manual from a procedure video | GPU only: Thor (Spark: known issue) | [docs/manual-generation-agent.md](docs/manual-generation-agent.md) |
 
 The Omega Encoder Agent and Anomaly Discovery Agent were tested end to end on every device listed,
 with results matching the platform's own (the same embeddings to cosine 1.000000, the same anomaly
 scores). The three Newton-Fusion agents (Fusion, TVA, MGA) run on a Jetson Thor once its memory is
-free; on a DGX Spark, images built today fail at start-up, a known platform issue being fixed. See
-[Devices tested](#devices-tested).
+free. On a DGX Spark the Fusion model runs too; TVA and MGA fail at start-up there, a known platform
+issue being fixed. See [Devices tested](#devices-tested).
 
 ## How it works
 
@@ -35,9 +35,10 @@ flowchart LR
 1. **Pick a blueprint.** A canonical platform blueprint (`omega-embeddings`, `newton-fusion-1-0`,
    `tva`, `mga`) or one you made, such as an anomaly detector fitted on your data.
 2. **Register an edge-ready copy.** A platform blueprint leaves its connectors for the platform to
-   fill in; the copy names a concrete transport (HTTP, file, WebSocket) instead, so the image can
-   run on its own.
-3. **Build** one image per device type. The platform encrypts the model files and the blueprint
+   fill in; the copy names its own instead, so the image can run on its own: `http-minimal` for
+   the sensor agents (HTTP, file, WebSocket or MQTT, chosen when the container starts), `http` for
+   Fusion, TVA and MGA.
+3. **Build** one image per flavor: `cpu`, or `gpu` for every NVIDIA device. The platform encrypts the model files and the blueprint
    to your public key. Your private key never leaves your machine.
 4. **Install** the image on the device: download, check its sha256, `docker load`.
 5. **Run** it with your private key, and send it data over HTTP, a file, WebSocket or MQTT.
@@ -221,7 +222,8 @@ every route and window case, with the same embeddings as the Mac (cosine 1.00000
 Discovery Agent every route, with the same scores. The `amd64` GPU image (`wolfi-cuda`) has not been
 tested yet.
 
-- **A ❌ pair** is refused with a 400 when the package is created, before any build starts.
+- **A pair the platform doesn't offer** is refused with a 400 when the package is created, before
+  any build starts.
 - **Fusion, TVA and MGA need `wolfi-cuda`**: Newton-Fusion is only in the CUDA runtimes.
 - **GPU flavors need the platform's GPU builder.** If it is not available to you, the build is
   refused with a 501; contact support@archetypeai.dev.
@@ -239,8 +241,9 @@ tested yet.
 
 ## Devices tested
 
-The examples were run end to end on these four devices. Use them as a reference for what works;
-other devices with the same architecture, GPU generation and Docker setup should behave the same.
+The examples were run end to end on these four devices, and the `amd64` CPU image on an x86-64
+cloud instance (see [Flavors](#flavors)). Use them as a reference for what works; other devices
+with the same architecture, GPU generation and Docker setup should behave the same.
 
 | | MacBook Pro | Raspberry Pi 5 | NVIDIA DGX Spark | NVIDIA Jetson AGX Thor |
 |---|---|---|---|---|
@@ -257,7 +260,7 @@ other devices with the same architecture, GPU generation and Docker setup should
 | Python (clients) | 3.14 | 3.13 (`python3-venv` installed) | 3.12 | 3.12 |
 | **Omega Encoder Agent** | ✅ every route, every window option | ✅ every route, every window option | ✅ every route, every window option | ✅ every route, every window option |
 | **Anomaly Discovery Agent** | ✅ every route | ✅ every route | ✅ every route | ✅ every route |
-| **Fusion model** | — no CPU image | — no CPU image | ✅ text, image, video (`UTIL=0.75` at run time) | ✅ text, image, video (`gpu_memory_utilization=0.7`, `transcribe_audio=false`) |
+| **Fusion model** | — no CPU image | — no CPU image | ✅ text, image, video (`gpu_memory_utilization` 0.75 at run time, `transcribe_audio=false`) | ✅ text, image, video (`gpu_memory_utilization=0.7`, `transcribe_audio=false`) |
 | **Task Verification Agent** | — no CPU image | — no CPU image | ⚠️ current builds don't start (known issue) | ✅ O-ring clip, 3 of 3 verdicts |
 | **Manual Generation Agent** | — no CPU image | — no CPU image | ⚠️ current builds don't start (known issue) | ✅ manual of the tire-change video |
 
@@ -299,6 +302,7 @@ bash examples/omega-encoder-agent/install.sh --env prod --key <name> --data <fil
 | `--background` | run detached and log to `logs-install/`; for the 39 GB images |
 | `--port-base N` | the device's ports: admin N, WebSocket N+1, HTTP N+2 (default 9091) |
 | `--as NAME` | your name on a shared device (default: your login), so people don't collide |
+| `--flavor cpu` | install the CPU image on a Spark or Thor instead of the GPU one |
 
 By default the laptop downloads the image and copies it over SSH; the device then needs no access
 to the platform. Both ways resume: run the same command again after a dropped connection.
@@ -320,6 +324,10 @@ docker run -d --name my-agent -p 9091:9091 -p 9093:9093 \
 curl -s localhost:9091/readyz
 curl -s localhost:9091/metrics | grep agent_state     # 0 idle, 1 loaded, 2 running, 3 stopped
 ```
+
+A `gpu` image also needs the GPU flags from [Flavors](#flavors). The Fusion, TVA and MGA images
+take minutes to load, and port 9091 doesn't answer at all until then: give `curl` a timeout
+(`--max-time 5`).
 
 | transport | sensor agents (Omega, Anomaly Discovery) | video agents (TVA, MGA) | Fusion | port |
 |---|---|---|---|---|
@@ -344,7 +352,9 @@ model's `max_new_tokens`) can be set in up to three places:
 | **per session** | `POST …/sessions` with `{"values": {…}}` on a running container | that session only, for values the node allows (`GET …/sessions/schema` lists them) |
 
 For example, the Omega Encoder Agent's window (`window_size`, `step_size`) can be changed per
-container or per session, so one image serves windows of 256, 512 and 1,024.
+container or per session, so one image serves windows of 256, 512 and 1,024. The Fusion model's
+`gpu_memory_utilization` is set per container the same way: 0.7 on a Jetson Thor, 0.75 on a DGX
+Spark, from one image.
 
 **A fitted model's settings are fixed at build time.** The Anomaly Discovery Agent's detector keeps
 the values it was fitted with: the runtime refuses `window_size`, `step_size`, `threshold` or
@@ -391,6 +401,10 @@ Contact support@archetypeai.dev with your organization's name. Once it is enable
 | `rsync` prints 100% but the file isn't on the device (zsh) | zsh reads `$H:e…` as a variable modifier | write `${H}:path`, not `$H:path` |
 | `Permission denied` writing `/data` on Linux | the container's user can't write the mount | add `--user "$(id -u):$(id -g)"` |
 | a port is already in use | another agent container uses 9091–9093 | `install.sh --port-base 9491`, or map other host ports |
+| `/readyz` answers `503`, the log says no asset key was supplied | the container started without its private key | pass `-e AGENT_ASSET_KEY="$(grep AGE-SECRET-KEY delivery/asset-key.txt)"` |
+| `the KV budget could not be resolved` (Fusion, TVA, MGA) | not enough free memory for the model's share | stop other GPU workloads, flush the page cache, check `free -g` (see the agent's guide) |
+| Fusion on a DGX Spark logs `max_num_seqs lowered`, serves one request at a time | `gpu_memory_utilization` 0.7 is too tight on a Spark | start it with 0.75 (`UTIL=0.75` with `chat.sh`) |
+| `curl localhost:9091/readyz` hangs | a Fusion, TVA or MGA container is still loading | add `--max-time 5` and retry |
 
 ## Files
 
