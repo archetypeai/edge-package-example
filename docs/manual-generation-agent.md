@@ -124,6 +124,12 @@ loading: leave it, and rerun `run.sh` later.
 **The first request is slow too**, while the GPU code compiles. Send one warm-up request before you
 rely on the agent.
 
+**Using less memory (`UTIL`).** `UTIL=0.7 bash examples/mga/run.sh` starts the container with
+`gpu_memory_utilization` 0.7 instead of the image's value (it adds `values:` to `mga.yaml`). It
+needs an image whose blueprint exposes that value; today's production images don't yet. On a
+Jetson Thor, 0.75 and 0.7 write the same manual in the same time (see [Measured](#measured)). The
+value applies when the container starts, so add `RESTART=1` on a rerun.
+
 **Stopping it.** Wait until the model is ready, then stop it with `docker rm -f edge-<you>-mga`.
 Never remove a container while it is still loading the model.
 
@@ -183,6 +189,17 @@ GPU image, `wolfi-cuda` (2026-12-10).
   on a firm level surface and set up a warning triangle and hazard lights." to "Lower the car
   completely, remove the jack, and store the tools and flat tire properly."
 - The platform's manual for this video has 21 steps: the device's merges several of them into one.
+- **A lower `gpu_memory_utilization`.** A newer build that exposes the value (2026-12-10, built at
+  0.75), started at 0.75 and at 0.7 with `UTIL`, on the same Thor:
+
+  | Jetson Thor | 0.75 | 0.7 |
+  |---|---|---|
+  | load, from start to ready | 390 s | 390 s |
+  | manual, video by path (first request) | 65.7 s, 10 steps | 66.0 s, 10 steps |
+  | manual, video inline (7.57 MB) | 18.0 s, the same 10 | 18.0 s, the same 10 |
+  | requests served at once | 128 | 128 |
+
+  Both write the same manual as the production images, word for word.
 - **DGX Spark:** images built today fail at start-up (see the status note at the top). The
   Fusion model, which can set `gpu_memory_utilization`, runs on a Spark at 0.75.
 
