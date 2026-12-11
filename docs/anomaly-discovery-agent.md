@@ -178,10 +178,13 @@ Case `a` on the 96-row sample (7 windows):
 | image | 0.8 GB | the MacBook's | 2.7 GB | 2.7 GB |
 
 ¹ The Thor results were first measured with images built as `wolfi-cuda110`, before one `wolfi-cuda`
-image served every NVIDIA board. On 2026-12-10 the `wolfi-cuda` images were run on the Thor again:
+image served every NVIDIA board. On 2026-12-10 the `wolfi-cuda` images were run again. On the Thor,
 the Omega Encoder Agent passed every route and window case, with embeddings identical to the earlier
-image's (cosine 1.000000); Fusion answered text, image and video; TVA matched the platform's 3 of 3
-verdicts; MGA wrote the same 10-step manual. Load times and request times matched the earlier runs.
+image's (cosine 1.000000); the Anomaly Discovery Agent gave the same scores on every route; Fusion
+answered text, image and video; TVA matched the platform's 3 of 3 verdicts; MGA wrote the same
+10-step manual. On the Spark, the Omega Encoder Agent and the Anomaly Discovery Agent passed every
+route with the same embeddings and scores. Load times matched the earlier runs, and so did request
+times, except Fusion's, which follow the length of each answer.
 
 ## Use another window
 

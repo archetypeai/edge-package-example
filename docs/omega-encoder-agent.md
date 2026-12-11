@@ -82,7 +82,7 @@ bash examples/omega-encoder-agent/build.sh --env prod \
   use `--source blp_…`.
 - `--key` names the edge copy, its image and its folders. The copy goes into a project called
   "Edge Package - Omega Encoder", found or created for you.
-- Name only the flavors you need. A CPU image takes about a minute, a GPU image 1.5 to 3.5 minutes.
+- Name only the flavors you need. A CPU image takes about a minute, a GPU image 1 to 3.5 minutes.
 - The script records the blueprint and package ids (`pkg_…`) in
   `packages.prod.omega-encoder-agent-http-minimal.env`. Each image's private key stays in
   `delivery-prod-omega-encoder-agent-http-minimal-<flavor>/asset-key.txt`. Back these folders up:
@@ -409,10 +409,13 @@ request after start (GPU warm-up) and the image builds:
 | image, build time | 0.8 GB, ~1 min | (the MacBook's) | 2.7 GB, ~3 min | 2.7 GB, ~1 min |
 
 ¹ The Thor results were first measured with images built as `wolfi-cuda110`, before one `wolfi-cuda`
-image served every NVIDIA board. On 2026-12-10 the `wolfi-cuda` images were run on the Thor again:
+image served every NVIDIA board. On 2026-12-10 the `wolfi-cuda` images were run again. On the Thor,
 the Omega Encoder Agent passed every route and window case, with embeddings identical to the earlier
-image's (cosine 1.000000); Fusion answered text, image and video; TVA matched the platform's 3 of 3
-verdicts; MGA wrote the same 10-step manual. Load times and request times matched the earlier runs.
+image's (cosine 1.000000); the Anomaly Discovery Agent gave the same scores on every route; Fusion
+answered text, image and video; TVA matched the platform's 3 of 3 verdicts; MGA wrote the same
+10-step manual. On the Spark, the Omega Encoder Agent and the Anomaly Discovery Agent passed every
+route with the same embeddings and scores. Load times matched the earlier runs, and so did request
+times, except Fusion's, which follow the length of each answer.
 
 Every route (file, http, websocket, MQTT) returned the expected windows on all four devices.
 

@@ -119,8 +119,8 @@ with another flavor to add an image; flavors already built are skipped.
 
 | | sensor agents, CPU | sensor agents, GPU | Fusion, TVA, MGA |
 |---|---|---|---|
-| build time | about 1 minute | 1.5–3.5 minutes | about 25 minutes |
-| image size | 0.8 GB | 2.7 GB | 39.3 GB |
+| build time | about 1 minute | 1–3.5 minutes | about 25 minutes |
+| image size | 0.8 GB | 2.7 GB | 39.2–39.5 GB |
 
 ## Keys
 
@@ -215,8 +215,11 @@ GPU device; only the `docker run` flags differ, and `install.sh` picks them from
 | — | `amd64` / `wolfi-cuda` | x86-64 Linux with an NVIDIA GPU | `--gpus all` |
 
 The `amd64` images are built with `build_edge_image.py --arch amd64 --flavor …` directly. The
-CPU one (`wolfi`) was checked under emulation on an Apple Silicon Mac (the Omega Encoder Agent over
-HTTP, with sessions); none has been tested on an x86 device or GPU yet.
+CPU one (`wolfi`) was tested on an x86-64 cloud instance (4 vCPU, Amazon Linux 2023, 2026-12-10),
+installed with `install.sh … pi user@host` as a generic CPU device: the Omega Encoder Agent passed
+every route and window case, with the same embeddings as the Mac (cosine 1.000000), and the Anomaly
+Discovery Agent every route, with the same scores. The `amd64` GPU image (`wolfi-cuda`) has not been
+tested yet.
 
 - **A ❌ pair** is refused with a 400 when the package is created, before any build starts.
 - **Fusion, TVA and MGA need `wolfi-cuda`**: Newton-Fusion is only in the CUDA runtimes.
@@ -254,27 +257,31 @@ other devices with the same architecture, GPU generation and Docker setup should
 | Python (clients) | 3.14 | 3.13 (`python3-venv` installed) | 3.12 | 3.12 |
 | **Omega Encoder Agent** | ✅ every route, every window option | ✅ every route, every window option | ✅ every route, every window option | ✅ every route, every window option |
 | **Anomaly Discovery Agent** | ✅ every route | ✅ every route | ✅ every route | ✅ every route |
-| **Fusion model** | — no CPU image | — no CPU image | ⚠️ current builds don't start (known issue) | ✅ text, image, video (`gpu_memory_utilization=0.7`, `transcribe_audio=false`) |
+| **Fusion model** | — no CPU image | — no CPU image | ✅ text, image, video (`UTIL=0.75` at run time) | ✅ text, image, video (`gpu_memory_utilization=0.7`, `transcribe_audio=false`) |
 | **Task Verification Agent** | — no CPU image | — no CPU image | ⚠️ current builds don't start (known issue) | ✅ O-ring clip, 3 of 3 verdicts |
 | **Manual Generation Agent** | — no CPU image | — no CPU image | ⚠️ current builds don't start (known issue) | ✅ manual of the tire-change video |
 
 ¹ The Thor results were first measured with images built as `wolfi-cuda110`, before one `wolfi-cuda`
-image served every NVIDIA board. On 2026-12-10 the `wolfi-cuda` images were run on the Thor again:
+image served every NVIDIA board. On 2026-12-10 the `wolfi-cuda` images were run again. On the Thor,
 the Omega Encoder Agent passed every route and window case, with embeddings identical to the earlier
-image's (cosine 1.000000); Fusion answered text, image and video; TVA matched the platform's 3 of 3
-verdicts; MGA wrote the same 10-step manual. Load times and request times matched the earlier runs.
+image's (cosine 1.000000); the Anomaly Discovery Agent gave the same scores on every route; Fusion
+answered text, image and video; TVA matched the platform's 3 of 3 verdicts; MGA wrote the same
+10-step manual. On the Spark, the Omega Encoder Agent and the Anomaly Discovery Agent passed every
+route with the same embeddings and scores. Load times matched the earlier runs, and so did request
+times, except Fusion's, which follow the length of each answer.
 
 Fusion, TVA and MGA run on the GPU devices only: Newton-Fusion is compiled into the CUDA runtimes
 alone, and its ~37 GB of weights would not fit a Mac's Docker VM or a Pi's 8 GB anyway.
 
 **Known issues with today's Fusion, TVA and MGA images** (being fixed on the platform):
 
-- On a **DGX Spark** they fail at start-up (`engine startup capture failed: … past the … reserved
-  for them`), whatever memory is free. Images built before the fix can't be repaired with a setting.
+- On a **DGX Spark**, TVA and MGA fail at start-up (`engine startup capture failed: … past the …
+  reserved for them`). Their memory share can't be set in today's builds yet. The Fusion model runs
+  on a Spark when started with `gpu_memory_utilization` 0.75 ([Fusion guide](docs/fusion-model.md#4-run)).
 - On a **Jetson Thor** they run, but the model engine reserves most of the device's memory when it
   loads: stop other GPU workloads and flush the page cache first (see each agent's guide).
 - The Fusion model needs `--set gpu_memory_utilization=0.7 --set transcribe_audio=false` at build
-  time ([Fusion guide](docs/fusion-model.md#1-build)).
+  time ([Fusion guide](docs/fusion-model.md#1-build)); a Spark starts the same image with 0.75.
 
 ## Install
 

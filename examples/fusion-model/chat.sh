@@ -8,6 +8,8 @@
 #   bash examples/fusion-model/chat.sh                 all four
 #   bash examples/fusion-model/chat.sh text video      some of them
 # The model stays loaded afterwards; a rerun reuses it (RESTART=1 starts it again).
+# UTIL=0.75 sets gpu_memory_utilization for this container instead of the image's value (on a DGX
+# Spark: 0.75; a Jetson Thor runs the image's 0.7).
 set -u
 [ -f env.sh ] || { echo "run from the folder with env.sh (cd ~/edge-<key>-<you>)"; exit 1; }
 . ./env.sh
@@ -26,6 +28,7 @@ connectors:
     max_request_body_bytes: 67108864
     budget_ms: 600000
 Y
+  [ -n "${UTIL:-}" ] && echo "values: {gpu_memory_utilization: $UTIL}" >> fusion.yaml
   docker rm -f $C >/dev/null 2>&1
   docker run -d --name $C $GPU -p $ADMIN_PORT:9091 -p $HTTP_PORT:9093 \
     -v "$PWD/fusion.yaml:/app/config.yaml:ro" -v "$PWD/data:/media:ro" \
