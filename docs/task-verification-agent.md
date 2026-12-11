@@ -6,7 +6,8 @@ canonical `tva` blueprint with `max_new_tokens` 5760, and is served over HTTP.
 
 > **Status (current builds):** runs on a Jetson Thor once its memory is free (see below). On a DGX
 > Spark, images built today fail at start-up with `engine startup capture failed`, a known platform
-> issue being fixed; nothing in the build or the container avoids it yet.
+> issue being fixed. A lower `gpu_memory_utilization` avoids it for the Fusion model, but today's
+> TVA and MGA builds can't set it yet.
 
 **GPU only.** TVA runs Newton-Fusion 1.0 and Whisper, which are in the CUDA flavors only. There is
 no CPU image, so no MacBook or Raspberry Pi.
@@ -74,7 +75,7 @@ the scripts, and loads it into Docker:
 
 ```sh
 bash examples/omega-encoder-agent/install.sh --env prod --key tva-http --data data-tva \
-  spark user@my-spark --device-download --background          # or: thor user@my-thor
+  thor user@my-thor --device-download --background            # a Spark: see the status note
 ```
 
 - **`--device-download`**: the device downloads the image itself. The laptop passes it only
@@ -180,7 +181,8 @@ and today's single GPU image, `wolfi-cuda` (2026-12-10).
 - The same verdicts and reasons, by path and inline, matching the platform's.
 - The image carries its own speech-to-text model (`whisper-base`) and runs it on the GPU, so the
   agent needs nothing from the platform.
-- **DGX Spark:** images built today fail at start-up (see the status note at the top).
+- **DGX Spark:** images built today fail at start-up (see the status note at the top). The
+  Fusion model, which can set `gpu_memory_utilization`, runs on a Spark at 0.75.
 
 When you are done, see [Clean up](../README.md#clean-up). For other problems, see
 [Troubleshooting](../README.md#troubleshooting).

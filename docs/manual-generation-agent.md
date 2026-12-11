@@ -7,7 +7,8 @@ and is served over HTTP.
 
 > **Status (current builds):** runs on a Jetson Thor once its memory is free (see below). On a DGX
 > Spark, images built today fail at start-up with `engine startup capture failed`, a known platform
-> issue being fixed; nothing in the build or the container avoids it yet.
+> issue being fixed. A lower `gpu_memory_utilization` avoids it for the Fusion model, but today's
+> TVA and MGA builds can't set it yet.
 
 **GPU only.** MGA runs Newton-Fusion 1.0 and Whisper, which are in the CUDA flavors only. There is
 no CPU image, so no MacBook or Raspberry Pi.
@@ -78,7 +79,7 @@ the scripts, and loads it into Docker:
 
 ```sh
 bash examples/omega-encoder-agent/install.sh --env prod --key mga-http --data data-mga \
-  spark user@my-spark --device-download --background          # or: thor user@my-thor
+  thor user@my-thor --device-download --background            # a Spark: see the status note
 ```
 
 - **`--device-download`**: the device downloads the image itself. The laptop passes it only
@@ -182,7 +183,8 @@ GPU image, `wolfi-cuda` (2026-12-10).
   on a firm level surface and set up a warning triangle and hazard lights." to "Lower the car
   completely, remove the jack, and store the tools and flat tire properly."
 - The platform's manual for this video has 21 steps: the device's merges several of them into one.
-- **DGX Spark:** images built today fail at start-up (see the status note at the top).
+- **DGX Spark:** images built today fail at start-up (see the status note at the top). The
+  Fusion model, which can set `gpu_memory_utilization`, runs on a Spark at 0.75.
 
 When you are done, see [Clean up](../README.md#clean-up). For other problems, see
 [Troubleshooting](../README.md#troubleshooting).
