@@ -325,7 +325,10 @@ curl -s localhost:9091/readyz
 curl -s localhost:9091/metrics | grep agent_state     # 0 idle, 1 loaded, 2 running, 3 stopped
 ```
 
-A `gpu` image also needs the GPU flags from [Flavors](#flavors). The Fusion, TVA and MGA images
+A `gpu` image also needs the GPU flags from [Flavors](#flavors), and compiles its GPU kernels
+before it is ready (about 5 minutes for a sensor agent on a Jetson Thor). Keep them for the next
+container with `--user "$(id -u):$(id -g)" -e HOME=/cache -v ~/.cubecl-cache:/cache` (create the
+folder first): later starts take about 20 seconds. The sensor agents' scripts do this for you. The Fusion, TVA and MGA images
 take minutes to load, and port 9091 doesn't answer at all until then: give `curl` a timeout
 (`--max-time 5`).
 
@@ -404,6 +407,7 @@ Contact support@archetypeai.dev with your organization's name. Once it is enable
 | `/readyz` answers `503`, the log says no asset key was supplied | the container started without its private key | pass `-e AGENT_ASSET_KEY="$(grep AGE-SECRET-KEY delivery/asset-key.txt)"` |
 | `the KV budget could not be resolved` (Fusion, TVA, MGA) | not enough free memory for the model's share | stop other GPU workloads, flush the page cache, check `free -g` (see the agent's guide) |
 | Fusion on a DGX Spark logs `max_num_seqs lowered`, serves one request at a time | `gpu_memory_utilization` 0.7 is too tight on a Spark | start it with 0.75 (`UTIL=0.75` with `chat.sh`) |
+| a GPU container takes minutes to be ready every time; the log says `Unable to open Turso cache` | compiled GPU kernels aren't kept | mount a cache folder (see [Run](#run)) |
 | `curl localhost:9091/readyz` hangs | a Fusion, TVA or MGA container is still loading | add `--max-time 5` and retry |
 
 ## Files

@@ -40,10 +40,19 @@ want() { case " $CASES " in *" $1 "*) return 0 ;; esac; return 1; }
 case_() { printf '\n== %s\n' "$*"; }
 expect() { printf '   expect %-12s got %s\n' "$1" "$2"; }
 
+# On a GPU device, keep the GPU kernels a container compiles in ~/.cubecl-cache and reuse them: a
+# new container is ready in ~20 s instead of ~5 min on a Jetson Thor (the first start fills it).
+# The container runs as your user so it can write there. KERNEL_CACHE=0 turns it off.
+KC=()
+if [ -n "${GPU:-}" ] && [ "${KERNEL_CACHE:-1}" != 0 ]; then
+  mkdir -p "$HOME/.cubecl-cache"
+  KC=(--user "$(id -u):$(id -g)" -e HOME=/cache -v "$HOME/.cubecl-cache:/cache")
+fi
+
 run_agent() {  # container, config file, extra docker args...
   local name=$1 cfg=$2; shift 2
   docker rm -f "$name" >/dev/null 2>&1
-  docker run -d --name "$name" $GPU "$@" \
+  docker run -d --name "$name" $GPU ${KC[@]+"${KC[@]}"} "$@" \
     -v "$PWD/$cfg:/app/config.yaml:ro" \
     -e AGENT_ASSET_KEY="$KEY" \
     "agent-delivery:$PKG" >/dev/null

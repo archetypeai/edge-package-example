@@ -24,7 +24,8 @@ connection to the platform.
   ```
 
 - A device with Docker: an Apple Silicon MacBook or a Raspberry Pi 5 (`cpu`), an NVIDIA DGX Spark
-  or an NVIDIA Jetson AGX Thor (both `gpu`, one image). See the device table and prerequisites on the
+  or an NVIDIA Jetson AGX Thor (both `gpu`, one image), or an x86-64 Linux machine (an `amd64`
+  CPU image, see the README's [Flavors](../README.md#flavors)). See the device table and prerequisites on the
   [Omega Encoder Agent page](omega-encoder-agent.md#what-you-need).
 
 ## 1. Fit the detector
@@ -137,7 +138,8 @@ window, fit a new detector at it (see [Use another window](#use-another-window))
 | MQTT | publishes the rows to a local broker, a message per window back | 7 messages |
 
 The scripts wait for results up to `WAIT_MAX` (300 s, 900 s on a GPU device), so a slow device only
-takes longer. Embeddings on or off is chosen at build time (step 2), not per run.
+takes longer. On a GPU device they keep the compiled GPU kernels in `~/.cubecl-cache`, so only the
+first container compiles them (about 5 minutes on a Jetson Thor; then about 20 seconds). Embeddings on or off is chosen at build time (step 2), not per run.
 
 To run the agent yourself, without the scripts, see
 [Run it by hand](omega-encoder-agent.md#run-it-by-hand). Keep the window at 48 / 8.
@@ -185,6 +187,9 @@ answered text, image and video; TVA matched the platform's 3 of 3 verdicts; MGA 
 10-step manual. On the Spark, the Omega Encoder Agent and the Anomaly Discovery Agent passed every
 route with the same embeddings and scores. Load times matched the earlier runs, and so did request
 times, except Fusion's, which follow the length of each answer.
+
+An x86-64 cloud instance (4 vCPU) with the `amd64` CPU image gave the same 7 windows and scores on
+every route; one 96-row HTTP request took 1.2 s.
 
 ## Use another window
 

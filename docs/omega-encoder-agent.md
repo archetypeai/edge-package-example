@@ -44,6 +44,9 @@ platform.
   | GPU flags | none | none | `--gpus all` | `--runtime nvidia -e NVIDIA_VISIBLE_DEVICES=all` |
   | image size | 0.8 GB | 0.8 GB | 2.7 GB | 2.7 GB |
 
+  An x86-64 Linux machine runs an `amd64` CPU image, built with `build_edge_image.py --arch amd64`
+  and installed as a `pi` (no GPU flags); see the README's [Flavors](../README.md#flavors).
+
 - On a Linux device (Pi, Spark, Thor): SSH access from your laptop, `docker` installed, your user
   in the `docker` group, and `python3-venv`. On a Pi:
   `curl -fsSL https://get.docker.com | sh && sudo usermod -aG docker $USER`, then log in again.
@@ -162,7 +165,8 @@ Settings you can pass to any script:
 | variable | default | what it does |
 |---|---|---|
 | `WINDOWS` | `"256 512"` | the two other windows that cases `b`, `c` and `d` try |
-| `WAIT_MAX` | 300 | seconds to wait for results; raise it on a slow device |
+| `WAIT_MAX` | 300 (900 on a GPU device) | seconds to wait for results; raise it on a slow device |
+| `KERNEL_CACHE` | 1 | on a GPU device, keep compiled GPU kernels in `~/.cubecl-cache` and reuse them (`0` turns it off) |
 | `EXTRA_VALUES` | none | extra blueprint values added to every container's `values:` (not for a fitted detector such as the Anomaly Discovery Agent's, which refuses run-time values) |
 
 ## Change the window
@@ -245,6 +249,17 @@ curl -s localhost:9091/readyz; echo
 ```
 
 The first request on a GPU includes warm-up (several seconds); later ones take milliseconds.
+
+**Keep the compiled GPU kernels.** A new GPU container compiles its kernels before it is ready:
+about 5 minutes on a Jetson Thor. Mount a cache folder and run as your user, and every later
+container reuses them and is ready in about 20 seconds (the scripts do this):
+
+```sh
+mkdir -p ~/.cubecl-cache
+docker run … $GPU --user "$(id -u):$(id -g)" -e HOME=/cache -v ~/.cubecl-cache:/cache …
+```
+
+The cache is per device (about 450 MB), and is filled again after an image update.
 
 </details>
 
@@ -417,7 +432,9 @@ answered text, image and video; TVA matched the platform's 3 of 3 verdicts; MGA 
 route with the same embeddings and scores. Load times matched the earlier runs, and so did request
 times, except Fusion's, which follow the length of each answer.
 
-Every route (file, http, websocket, MQTT) returned the expected windows on all four devices.
+Every route (file, http, websocket, MQTT) returned the expected windows on all four devices, and
+on an x86-64 cloud instance (4 vCPU) with the `amd64` CPU image: case a in 693 ms, d in 1,184 ms,
+with the same embeddings as the MacBook (cosine 1.000000).
 
 **On a CPU, a window costs about the same whatever its size.** On the Pi 5 each window takes about
 2 s, whether 1,024, 512 or 256 rows. So shorter windows are not cheaper per window; there are only

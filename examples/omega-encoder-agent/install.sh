@@ -35,7 +35,7 @@
 for a in "$@"; do
   if [ "$a" = --background ]; then
     ARGS=(); for b in "$@"; do [ "$b" = --background ] || ARGS+=("$b"); done
-    mkdir -p logs-install; LOG=logs-install/install-$(date +%Y%m%d-%H%M%S).log
+    mkdir -p logs-install; LOG=logs-install/install-$(date +%Y%m%d-%H%M%S)-$$.log
     KEEP=(); command -v caffeinate >/dev/null && KEEP=(caffeinate -i)
     nohup "${KEEP[@]+"${KEEP[@]}"}" bash "$0" "${ARGS[@]}" > "$LOG" 2>&1 < /dev/null &
     echo "running in the background (pid $!); follow it with:  tail -f $LOG"
