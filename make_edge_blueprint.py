@@ -115,6 +115,29 @@ def find_canonical(session: requests.Session, base: str, key: str) -> str:
             raise SystemExit(f"no canonical blueprint with key {key!r} on {base}")
 
 
+def find_in_project(session: requests.Session, base: str, project_id: str, key: str) -> dict | None:
+    """The blueprint with this key in this project, with its document, or None."""
+    cursor = None
+    while True:
+        params = {"limit": 200, **({"cursor": cursor} if cursor else {})}
+        response = session.get(f"{base}/api/agents/blueprints", params=params, timeout=60)
+        response.raise_for_status()
+        page = response.json()
+        for blueprint in page.get("data", []):
+            if blueprint.get("blueprint_key") == key and blueprint.get("project_id") == project_id:
+                full = session.get(f"{base}/api/agents/blueprints/{blueprint['id']}", timeout=60)
+                full.raise_for_status()
+                return full.json()
+        cursor = page.get("next_cursor")
+        if not page.get("has_more") or not cursor:
+            return None
+
+
+def same_copy(a: dict, b: dict) -> bool:
+    """Whether two blueprint documents are the same edge copy: connectors and values."""
+    return a.get("connectors") == b.get("connectors") and a.get("values") == b.get("values")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -212,6 +235,17 @@ def main() -> None:
 
     body = {"blueprint_key": args.key, "project_id": project_id, "document": document}
     response = session.post(f"{base}/api/agents/blueprints", json=body, timeout=60)
+    if response.status_code == 409:
+        # The key is taken in this project: by an earlier run from another folder or clone, or by
+        # a teammate. Reuse that copy when it is the same edge copy; otherwise ask for a new key.
+        existing = find_in_project(session, base, project_id, args.key)
+        if existing and same_copy(existing["document"], document):
+            print(f"registered {existing['id']}  key={args.key}  project={project_id}  "
+                  "(already registered with these connectors and values: reused)")
+            return
+        raise SystemExit(
+            f"{args.key!r} is already an edge copy in {project_id}, with other connectors or values"
+            f"{' (' + existing['id'] + ')' if existing else ''}: choose another --key, or delete that one")
     if response.status_code >= 400:
         raise SystemExit(f"POST /api/agents/blueprints -> {response.status_code}: {response.text[:1000]}")
     created = response.json()

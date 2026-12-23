@@ -63,6 +63,7 @@ if [ -z "${BLUEPRINT:-}" ]; then
         omega-*) AGENT="Omega Encoder" ;;           ad-*) AGENT="Anomaly Discovery" ;;
         newton-fusion-*|fusion-*) AGENT="Newton Fusion" ;;
         mga-*) AGENT="Manual Generation" ;;         tva-*) AGENT="Task Verification" ;;
+        od-*) AGENT="Label-Free Anomaly Discovery" ;;
         *) echo "which agent is $KEY? --agent \"Omega Encoder\" (or --project prj_…)"; exit 1 ;;
       esac
     fi
