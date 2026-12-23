@@ -164,6 +164,7 @@ fi
 case $KEY in
   mga-*) RUN="bash examples/mga/run.sh" ;;
   tva-*) RUN="bash examples/tva/run.sh" ;;
+  od-*) RUN="bash examples/label-free-anomaly-discovery-agent/run.sh" ;;
   *) if [ -d "$DATA" ]; then RUN="bash examples/fusion-model/chat.sh"; else RUN="bash examples/omega-encoder-agent/http.sh (or file, websocket, mqtt)"; fi ;;
 esac
 echo; echo "ready. On the device: cd ~/$DIR && $RUN"

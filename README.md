@@ -6,20 +6,22 @@ and run it with `docker run` on a Mac, a Raspberry Pi 5, an NVIDIA DGX Spark, an
 AGX Thor or an x86-64 Linux machine. Once the image is on the device, the agent, its data and its results stay there: the
 device needs no API key and no connection to the platform.
 
-This repo has working examples for five agents:
+This repo has working examples for six agents:
 
 | agent | what it does | runs on | guide |
 |---|---|---|---|
 | **Omega Encoder Agent** | Newton Omega 1.5 embeddings for each sensor window and channel | CPU or GPU: Mac, Pi 5, Spark, Thor, x86-64 (CPU) | [docs/omega-encoder-agent.md](docs/omega-encoder-agent.md) |
 | **Anomaly Discovery Agent** | an anomaly score and label for each sensor window, from a detector you fit on your data | CPU or GPU: Mac, Pi 5, Spark, Thor, x86-64 (CPU) | [docs/anomaly-discovery-agent.md](docs/anomaly-discovery-agent.md) |
+| **Label-Free Anomaly Discovery Agent** | finds the unusual windows in a batch CSV, with no labels and no reference data (batch only) | CPU or GPU: Mac, Pi 5, Spark, Thor | [docs/label-free-anomaly-discovery-agent.md](docs/label-free-anomaly-discovery-agent.md) |
 | **Fusion model** | Newton-Fusion 1.0 chat over text, images and video | GPU only: Spark, Thor | [docs/fusion-model.md](docs/fusion-model.md) |
 | **Task Verification Agent** | checks a recorded procedure step by step against an SOP | GPU only: Thor (Spark: known issue) | [docs/task-verification-agent.md](docs/task-verification-agent.md) |
 | **Manual Generation Agent** | writes a step-by-step manual from a procedure video | GPU only: Thor (Spark: known issue) | [docs/manual-generation-agent.md](docs/manual-generation-agent.md) |
 
 The Omega Encoder Agent and Anomaly Discovery Agent were tested end to end on every device listed,
 with results matching the platform's own (the same embeddings to cosine 1.000000, the same anomaly
-scores). The three Newton-Fusion agents (Fusion, TVA, MGA) run on a Jetson Thor once its memory is
-free. On a DGX Spark the Fusion model runs too; TVA and MGA fail at start-up there, a known platform
+scores). The Label-Free Anomaly Discovery Agent gave the platform's labels on all 401 windows of a
+MetroPT file on every device listed (CPU and GPU images). The three Newton-Fusion agents (Fusion, TVA, MGA) run on a
+Jetson Thor once its memory is free. On a DGX Spark the Fusion model runs too; TVA and MGA fail at start-up there, a known platform
 issue being fixed. See [Devices tested](#devices-tested).
 
 ## How it works
@@ -117,6 +119,10 @@ bash examples/omega-encoder-agent/build.sh --env prod \
 `build.sh` records what it made in `packages.prod.<key>.env` (the edge copy and each package id)
 and keeps each image's private key in `delivery-prod-<key>-<flavor>/asset-key.txt`. Run it again
 with another flavor to add an image; flavors already built are skipped.
+
+From another folder or clone, or for a teammate in the same organization, the same `--key` finds
+the edge copy already in the project: `build.sh` reuses it when its connectors and values are the
+same, and otherwise stops and asks for another `--key`.
 
 | | sensor agents, CPU | sensor agents, GPU | Fusion, TVA, MGA |
 |---|---|---|---|
@@ -260,6 +266,7 @@ with the same architecture, GPU generation and Docker setup should behave the sa
 | Python (clients) | 3.14 | 3.13 (`python3-venv` installed) | 3.12 | 3.12 |
 | **Omega Encoder Agent** | ✅ every route, every window option | ✅ every route, every window option | ✅ every route, every window option | ✅ every route, every window option |
 | **Anomaly Discovery Agent** | ✅ every route | ✅ every route | ✅ every route | ✅ every route |
+| **Label-Free Anomaly Discovery Agent** | ✅ MetroPT file, 401 of 401 labels as the platform's | ✅ 401 of 401 | ✅ `gpu` and `cpu` images, 401 of 401 | ✅ `gpu` and `cpu` images, 401 of 401 |
 | **Fusion model** | — no CPU image | — no CPU image | ✅ text, image, video (`gpu_memory_utilization` 0.75 at run time, `transcribe_audio=false`) | ✅ text, image, video (`gpu_memory_utilization=0.7`, `transcribe_audio=false`) |
 | **Task Verification Agent** | — no CPU image | — no CPU image | ⚠️ current builds don't start (known issue) | ✅ O-ring clip, 3 of 3 verdicts |
 | **Manual Generation Agent** | — no CPU image | — no CPU image | ⚠️ current builds don't start (known issue) | ✅ manual of the tire-change video |
@@ -335,7 +342,7 @@ take minutes to load, and port 9091 doesn't answer at all until then: give `curl
 | transport | sensor agents (Omega, Anomaly Discovery) | video agents (TVA, MGA) | Fusion | port |
 |---|---|---|---|---|
 | `http` | one window per `POST /records` (named columns) or `/v0.5/query` | one request (video + text) per `POST /records` | `POST /v1/chat/completions`, `/v1/responses` or `/v0.5/query` | 9093 |
-| `file` | reads `/data/input.csv` once, writes `/data/output.jsonl` | — | — | |
+| `file` | reads `/data/input.csv` once, writes `/data/output.jsonl` (the only transport for Label-Free Anomaly Discovery) | — | — | |
 | `websocket` | send rows to `ws://host:9092/ws/default`, results come back | — | — | 9092 |
 | MQTT | subscribe to a topic of rows, publish a record per window, on your broker | — | — | 1883 |
 
