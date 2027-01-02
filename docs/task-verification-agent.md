@@ -120,6 +120,12 @@ loading: leave it, and rerun `run.sh` later.
 **The first request is slow too**, while the GPU code compiles: up to ~16 min on a Jetson Thor.
 Send one warm-up request before you rely on the agent.
 
+**Using less memory (`UTIL`).** `UTIL=0.7 bash examples/tva/run.sh` starts the container with
+`gpu_memory_utilization` 0.7 instead of the image's value (it adds `values:` to `tva.yaml`). It
+needs an image whose blueprint exposes that value; today's production images don't yet. On a
+Jetson Thor, 0.75 and 0.7 give the same verdicts and timings (see [Measured](#measured)). The
+value applies when the container starts, so add `RESTART=1` on a rerun.
+
 **Stopping it.** Wait until the model is ready, then stop it with `docker rm -f edge-<you>-tva`.
 Never remove a container while it is still loading the model.
 
@@ -179,6 +185,16 @@ and today's single GPU image, `wolfi-cuda` (2026-12-10).
 | video inline (7.25 MB) | 5.5 s | 5.5 s |
 
 - The same verdicts and reasons, by path and inline, matching the platform's.
+- **A lower `gpu_memory_utilization`.** A newer build that exposes the value (2026-12-10, built at
+  0.75), started at 0.75 and at 0.7 with `UTIL`, on the same Thor:
+
+  | Jetson Thor | 0.75 | 0.7 |
+  |---|---|---|
+  | load, from start to ready | 390 s | 390 s |
+  | video by path | 7.6 s | 7.6 s |
+  | video inline (7.25 MB) | 5.5 s | 5.5 s |
+  | verdicts | the same 3 | the same 3 |
+  | requests served at once | 128 | 128 |
 - The image carries its own speech-to-text model (`whisper-base`) and runs it on the GPU, so the
   agent needs nothing from the platform.
 - **DGX Spark:** images built today fail at start-up (see the status note at the top). The

@@ -6,6 +6,8 @@
 #   inline  the same clip sent inline (base64); needs max_request_body_bytes above the 2 MiB default
 #   bash examples/tva/run.sh              both
 #   bash examples/tva/run.sh path         one of them
+# UTIL=0.7 sets gpu_memory_utilization for this container instead of the image's value (needs an
+# image whose blueprint exposes it).
 # The model stays loaded afterwards; a rerun reuses it (RESTART=1 starts it again).
 set -u
 [ -f env.sh ] || { echo "run from the folder with env.sh (cd ~/edge-<key>-<you>)"; exit 1; }
@@ -29,6 +31,7 @@ connectors:
     max_request_body_bytes: 67108864
     budget_ms: 1800000
 Y
+  [ -n "${UTIL:-}" ] && echo "values: {gpu_memory_utilization: $UTIL}" >> tva.yaml
   docker rm -f $C >/dev/null 2>&1
   docker run -d --name $C $GPU -p $ADMIN_PORT:9091 -p $HTTP_PORT:9093 \
     -v "$PWD/tva.yaml:/app/config.yaml:ro" -v "$PWD/data:/media:ro" \
